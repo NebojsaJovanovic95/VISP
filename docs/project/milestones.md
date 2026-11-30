@@ -205,49 +205,152 @@ Establish the VISP Server as the central application component responsible for c
 
 ## Milestone 6 – Inference Workflow and Messaging
 
-**Objective:** Implement the Server-managed inference scheduling and asynchronous job workflow.
+**Objective:** Implement the Server-managed inference workflow, using RabbitMQ to communicate asynchronously with an independently executable Inference Engine. The Server is responsible for scheduling inference tasks, dispatching jobs, receiving results, managing task lifecycles, and persisting inference results and detections.
 
-Deliverables:
-- Establish RabbitMQ integration.
-- Implement CameraSubscription inference scheduling.
-- Implement image eligibility checks using `max_image_age`.
-- Prevent duplicate processing of an image by the same CameraSubscription.
-- Implement InferenceTask creation and lifecycle management.
-- Publish inference jobs through RabbitMQ.
-- Consume and process inference results.
-- Implement initial failure handling and retry behaviour.
+The Inference Engine implements a contract; it does not implement VISP. It must not access the VISP database or depend on the Server API. Its only integration points are RabbitMQ and S3-compatible File Storage.
 
-**Outcome:** The VISP Server can schedule inference tasks, dispatch jobs, and manage their lifecycle.
+### 6A – RabbitMQ Foundation and Configuration
+
+- [ ] Add RabbitMQ configuration to the application configuration.
+- [ ] Load and validate RabbitMQ settings from environment variables.
+- [ ] Add the RabbitMQ client dependency.
+- [ ] Implement the initial RabbitMQ connection management.
+- [ ] Establish connection lifecycle management, including graceful shutdown.
+- [ ] Verify that the Server can connect to RabbitMQ using the configured settings.
+
+### 6B – Messaging Contracts and Topology
+
+- [ ] Define the inference job message contract.
+- [ ] Define the inference result message contract.
+- [ ] Define message identifiers and task correlation.
+- [ ] Define the initial RabbitMQ exchanges, queues, and bindings.
+- [ ] Implement job publishing.
+- [ ] Implement result consumption.
+- [ ] Implement message acknowledgement and rejection behaviour.
+- [ ] Verify that jobs and results can be exchanged using the defined contracts.
+
+### 6C – Inference Task Database Operations
+
+- [ ] Review the existing inference task and result schema against the intended workflow.
+- [ ] Implement the database operations required to create inference tasks.
+- [ ] Enforce the unique relationship between an image and a CameraSubscription.
+- [ ] Implement task retrieval and status updates.
+- [ ] Implement retry-count management.
+- [ ] Implement database operations required to persist inference results and detections.
+- [ ] Ensure task and result updates can be performed safely and consistently.
+- [ ] Add automated database tests for inference task and result operations.
+
+### 6D – Inference Scheduling
+
+- [ ] Implement the Server-side inference scheduling workflow.
+- [ ] Identify active CameraSubscriptions and their associated subscriptions.
+- [ ] Evaluate each CameraSubscription against its inference schedule.
+- [ ] Select the latest available image for each due CameraSubscription.
+- [ ] Enforce the subscription's maximum image age (`max_image_age`).
+- [ ] Avoid creating tasks when no eligible image is available.
+- [ ] Prevent duplicate tasks for the same image and CameraSubscription.
+- [ ] Allow the same image to be used by different CameraSubscriptions.
+- [ ] Add automated tests for scheduling, image eligibility, and duplicate prevention.
+
+### 6E – Inference Job Dispatch
+
+- [ ] Connect the scheduling workflow to the messaging system.
+- [ ] Create inference jobs from eligible inference tasks.
+- [ ] Include the task identifier, model reference, image reference, and required metadata in each job.
+- [ ] Publish inference jobs to RabbitMQ.
+- [ ] Track task dispatch state.
+- [ ] Handle publishing failures without losing inference tasks.
+- [ ] Ensure pending tasks can be identified for subsequent dispatch.
+- [ ] Add automated tests for job creation, publishing, and dispatch failure scenarios.
+
+### 6F – Inference Result Reception and Persistence
+
+- [ ] Implement asynchronous result reception from RabbitMQ.
+- [ ] Correlate received results with their inference tasks.
+- [ ] Validate incoming result messages.
+- [ ] Handle successful inference results, including results containing zero detections.
+- [ ] Persist inference result metadata.
+- [ ] Persist individual detection records.
+- [ ] Update the associated inference task lifecycle status.
+- [ ] Ensure result persistence is transactional and consistent.
+- [ ] Prevent duplicate result processing when messages are delivered more than once.
+- [ ] Acknowledge messages only after successful processing or an explicitly handled failure.
+- [ ] Add automated tests for result reception, validation, persistence, and duplicate delivery.
+
+### 6G – Failure Handling and Recovery
+
+- [ ] Implement inference task timeout and failure handling.
+- [ ] Implement the Server-managed retry policy.
+- [ ] Respect the configured retry limit and retry interval.
+- [ ] Handle unsuccessful inference results.
+- [ ] Handle Engine unavailability and interrupted message consumption.
+- [ ] Ensure unacknowledged messages can be recovered after consumer failure.
+- [ ] Mark tasks as failed when their retry limit is reached.
+- [ ] Record relevant failure information.
+- [ ] Ensure task recovery does not create duplicate inference tasks or results.
+- [ ] Add automated tests for retries, timeouts, message redelivery, and terminal failures.
+
+### 6H – Inference Workflow Integration Testing
+
+- [ ] Verify RabbitMQ connectivity and message exchange.
+- [ ] Verify that the Server schedules inference independently of camera acquisition.
+- [ ] Verify that different CameraSubscriptions can schedule inference at different intervals.
+- [ ] Verify that the latest eligible image is selected for each inference task.
+- [ ] Verify that stale images are not dispatched.
+- [ ] Verify that one image can generate inference tasks for multiple CameraSubscriptions.
+- [ ] Verify that duplicate tasks are prevented.
+- [ ] Run the Server and a separate Inference Engine process together.
+- [ ] Verify that the Engine retrieves images directly from S3-compatible File Storage.
+- [ ] Verify that inference results are returned through RabbitMQ.
+- [ ] Verify that results and detections are persisted in PostgreSQL.
+- [ ] Verify that historical inference results can be retrieved from the database.
+- [ ] Verify failure, retry, and recovery behaviour in an end-to-end scenario.
+
+**Milestone 6 Completion Criteria:**
+
+- The Server independently schedules inference according to active CameraSubscription schedules.
+- The Server selects the latest eligible image based on `max_image_age`.
+- Inference jobs are dispatched asynchronously through RabbitMQ.
+- The Inference Engine operates as a separate process and communicates only through the defined messaging and storage interfaces.
+- The Server receives, validates, and persists inference results and detections.
+- Task lifecycle, duplicate prevention, retries, and failure handling behave as expected.
+- The complete camera acquisition → image storage → inference scheduling → job dispatch → inference execution → result persistence workflow is verified.
+
+**Documentation:** After completing Milestone 6, document the formal interfaces and integration contracts between the VISP Server, RabbitMQ, Inference Engine, and S3-compatible File Storage.
 
 ## Milestone 7 – Inference Engine
 
-**Objective:** Implement the initial Python-based inference processing component.
+**Objective:** Implement the initial independent Python-based Inference Engine, adhering to the messaging and storage contracts established by VISP.
 
 Deliverables:
 - Establish the independent Inference Engine application.
-- Consume inference jobs from RabbitMQ.
-- Retrieve input images directly from File Storage.
+- Implement configuration for RabbitMQ and S3-compatible File Storage.
+- Connect to RabbitMQ and consume inference jobs using the defined messaging contract.
+- Retrieve input images directly from S3-compatible File Storage using the supplied image reference.
 - Load and execute the initial predefined computer vision model.
-- Format inference results and detections.
-- Publish results through RabbitMQ.
+- Format inference results according to the defined result contract.
+- Publish inference results through RabbitMQ.
+- Implement appropriate message acknowledgement and processing failure behaviour.
 - Report engine health and processing status.
+- Verify that the Engine operates without access to the VISP database or direct dependency on the VISP Server API.
 
-**Outcome:** Inference jobs can be processed independently and their results returned to the VISP Server.
+**Outcome:** Inference jobs can be processed independently by the Python Inference Engine, with results returned to the VISP Server through the established messaging contract.
 
-## Milestone 8 – Results and Historical Retrieval
+## Milestone 8 – Historical Inference Retrieval
 
-**Objective:** Complete the persistence and retrieval of inference results and detections.
+**Objective:** Implement the retrieval and presentation of persisted inference results and detections through the VISP Server API.
 
 Deliverables:
-- Persist InferenceResult records.
-- Persist individual Detection records.
-- Implement standard and detailed result retrieval.
+- Implement standard inference result retrieval.
+- Implement detailed inference result retrieval, including associated detections and metadata.
 - Implement detection queries by camera, time range, object class, and confidence.
-- Implement retrieval of associated images.
-- Handle images that are no longer physically available.
-- Verify historical data relationships and retention behaviour.
+- Implement retrieval of images associated with inference results.
+- Handle images that are no longer physically available in File Storage.
+- Ensure historical result and detection queries preserve the relationships between cameras, images, CameraSubscriptions, inference tasks, and results.
+- Verify historical data retrieval alongside image retention behaviour.
+- Add automated tests for result retrieval, detection filtering, and unavailable images.
 
-**Outcome:** VISP can store, query, and retrieve historical inference results and associated detections.
+**Outcome:** VISP can query and retrieve historical inference results, detections, and associated images through its API.
 
 ## Milestone 9 – Integration and Initial Deployment
 
