@@ -36,9 +36,16 @@ func clearObjectStorageEnv(t *testing.T) {
 	t.Setenv("S3_SECRET_KEY", "")
 }
 
+func setRabbitMQEnv(t *testing.T) {
+	t.Helper()
+
+	t.Setenv("VISP_RABBITMQ_URL", "amqp://guest:guest@localhost:5672/")
+}
+
 func TestLoadServerDefaults(t *testing.T) {
 	setDatabaseEnv(t)
 	setObjectStorageEnv(t)
+	setRabbitMQEnv(t)
 	t.Setenv("VISP_SERVER_ADDRESS", "")
 	t.Setenv("IMAGE_RETENTION_PERIOD", "")
 	t.Setenv("IMAGE_RETENTION_CHECK_INTERVAL", "")
@@ -66,6 +73,7 @@ func TestLoadServerDefaults(t *testing.T) {
 func TestLoadServerCustomAddress(t *testing.T) {
 	setDatabaseEnv(t)
 	setObjectStorageEnv(t)
+	setRabbitMQEnv(t)
 	t.Setenv("VISP_SERVER_ADDRESS", "localhost:9090")
 
 	cfg, err := LoadServer()
@@ -81,6 +89,7 @@ func TestLoadServerCustomAddress(t *testing.T) {
 func TestLoadServerObjectStorage(t *testing.T) {
 	setDatabaseEnv(t)
 	setObjectStorageEnv(t)
+	setRabbitMQEnv(t)
 
 	cfg, err := LoadServer()
 	if err != nil {
@@ -198,6 +207,7 @@ func TestLoadAcquisitionDoesNotRequireDatabase(t *testing.T) {
 func TestLoadServerCustomRetentionConfig(t *testing.T) {
 	setDatabaseEnv(t)
 	setObjectStorageEnv(t)
+	setRabbitMQEnv(t)
 
 	t.Setenv("IMAGE_RETENTION_PERIOD", "72h")
 	t.Setenv("IMAGE_RETENTION_CHECK_INTERVAL", "30m")
@@ -264,6 +274,67 @@ func TestLoadServerInvalidRetentionConfig(t *testing.T) {
 			t.Setenv("IMAGE_RETENTION_PERIOD", "168h")
 			t.Setenv("IMAGE_RETENTION_CHECK_INTERVAL", "1h")
 			t.Setenv(tt.env, tt.value)
+
+			_, err := LoadServer()
+			if err == nil {
+				t.Fatal("expected configuration error, got nil")
+			}
+		})
+	}
+}
+
+func TestLoadServerRabbitMQConfig(t *testing.T) {
+	setDatabaseEnv(t)
+	setObjectStorageEnv(t)
+	setRabbitMQEnv(t)
+
+	cfg, err := LoadServer()
+	if err != nil {
+		t.Fatalf("load server configuration: %v", err)
+	}
+
+	expected := "amqp://guest:guest@localhost:5672/"
+	if cfg.RabbitMQ.URL != expected {
+		t.Errorf("expected RabbitMQ URL %q, got %q",
+			expected, cfg.RabbitMQ.URL)
+	}
+}
+
+func TestLoadServerMissingRabbitMQConfig(t *testing.T) {
+	setDatabaseEnv(t)
+	setObjectStorageEnv(t)
+	t.Setenv("VISP_RABBITMQ_URL", "")
+
+	_, err := LoadServer()
+	if err == nil {
+		t.Fatal("expected configuration error, got nil")
+	}
+}
+
+func TestLoadServerInvalidRabbitMQURL(t *testing.T) {
+	tests := []struct {
+		name string
+		url  string
+	}{
+		{
+			name: "invalid URL",
+			url:  "not-a-valid-url",
+		},
+		{
+			name: "unsupported scheme",
+			url:  "http://localhost:5672",
+		},
+		{
+			name: "missing host",
+			url:  "amqp:///vhost",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			setDatabaseEnv(t)
+			setObjectStorageEnv(t)
+			t.Setenv("VISP_RABBITMQ_URL", tt.url)
 
 			_, err := LoadServer()
 			if err == nil {

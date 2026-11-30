@@ -13,6 +13,7 @@ import (
 
 	"github.com/NebojsaJovanovic95/VISP/internal/config"
 	"github.com/NebojsaJovanovic95/VISP/internal/database"
+	"github.com/NebojsaJovanovic95/VISP/internal/messaging"
 	"github.com/NebojsaJovanovic95/VISP/internal/storage"
 )
 
@@ -20,15 +21,17 @@ import (
 type Server struct {
 	db                          *database.Database
 	storage                     *storage.Storage
+	rabbitMQ                    *messaging.RabbitMQ
 	imageRetentionPeriod        time.Duration
 	imageRetentionCheckInterval time.Duration
 }
 
 // New creates a Server with its required dependencies.
-func New(db *database.Database, objectStorage *storage.Storage, retentionPerod time.Duration, retentionCheckInterval time.Duration) *Server {
+func New(db *database.Database, objectStorage *storage.Storage, rabbitMQ *messaging.RabbitMQ, retentionPerod time.Duration, retentionCheckInterval time.Duration) *Server {
 	return &Server{
 		db:                          db,
 		storage:                     objectStorage,
+		rabbitMQ:                    rabbitMQ,
 		imageRetentionPeriod:        retentionPerod,
 		imageRetentionCheckInterval: retentionCheckInterval,
 	}
@@ -59,7 +62,13 @@ func Run() error {
 		return fmt.Errorf("initialize storage: %w", err)
 	}
 
-	server := New(db, storage, cfg.ImageRetentionPeriod, cfg.ImageRetentionCheckInterval)
+	rabbitMQ, err := messaging.NewRabbitMQ(cfg.RabbitMQ.URL)
+	if err != nil {
+		return fmt.Errorf("initialize RabbitMQ: %w", err)
+	}
+	defer rabbitMQ.Close()
+
+	server := New(db, storage, rabbitMQ, cfg.ImageRetentionPeriod, cfg.ImageRetentionCheckInterval)
 
 	go server.RunImageRetentionScheduler(ctx)
 

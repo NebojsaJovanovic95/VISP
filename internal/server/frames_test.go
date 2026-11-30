@@ -186,6 +186,7 @@ func TestReceiveFrameHandler(t *testing.T) {
 	server := New(
 		db,
 		objectStorage,
+		nil,
 		cfg.ImageRetentionPeriod,
 		cfg.ImageRetentionCheckInterval,
 	)

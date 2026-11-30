@@ -12,6 +12,7 @@ type ServerConfig struct {
 	Address                     string
 	Database                    DatabaseConfig
 	ObjectStorage               ObjectStorageConfig
+	RabbitMQ                    RabbitMQConfig
 	ImageRetentionPeriod        time.Duration
 	ImageRetentionCheckInterval time.Duration
 }
@@ -40,12 +41,18 @@ type ObjectStorageConfig struct {
 	SecretKey string
 }
 
+// RabbitMQConfig holds RabbitMQ connection settings.
+type RabbitMQConfig struct {
+	URL string
+}
+
 // rawConfig holds the complete application configuration internally.
 type rawConfig struct {
 	ServerAddress               string
 	ServerURL                   string
 	Database                    DatabaseConfig
 	ObjectStorage               ObjectStorageConfig
+	RabbitMQ                    RabbitMQConfig
 	ImageRetentionPeriod        string
 	ImageRetentionCheckInterval string
 }
@@ -72,6 +79,9 @@ func load() *rawConfig {
 			AccessKey: os.Getenv("S3_ACCESS_KEY"),
 			SecretKey: os.Getenv("S3_SECRET_KEY"),
 		},
+		RabbitMQ: RabbitMQConfig{
+			URL: os.Getenv("VISP_RABBITMQ_URL"),
+		},
 	}
 }
 
@@ -84,6 +94,10 @@ func LoadServer() (*ServerConfig, error) {
 	}
 
 	if err := validateObjectStorage(cfg.ObjectStorage); err != nil {
+		return nil, err
+	}
+
+	if err := validateRabbitMQ(cfg.RabbitMQ); err != nil {
 		return nil, err
 	}
 
@@ -107,6 +121,7 @@ func LoadServer() (*ServerConfig, error) {
 		Address:                     cfg.ServerAddress,
 		Database:                    cfg.Database,
 		ObjectStorage:               cfg.ObjectStorage,
+		RabbitMQ:                    cfg.RabbitMQ,
 		ImageRetentionPeriod:        retentionPeriod,
 		ImageRetentionCheckInterval: retentionCheckInterval,
 	}, nil
@@ -153,6 +168,19 @@ func validateObjectStorage(cfg ObjectStorageConfig) error {
 	if err != nil || endpoint.Host == "" ||
 		(endpoint.Scheme != "http" && endpoint.Scheme != "https") {
 		return fmt.Errorf("invalid S3_ENDPOINT: %q", cfg.Endpoint)
+	}
+
+	return nil
+}
+
+func validateRabbitMQ(cfg RabbitMQConfig) error {
+	if cfg.URL == "" {
+		return fmt.Errorf("missing required RabbitMQ environment variable: VISP_RABBITMQ_URL")
+	}
+
+	brokenURL, err := url.Parse(cfg.URL)
+	if err != nil || brokenURL.Host == "" || (brokenURL.Scheme != "amqp" && brokenURL.Scheme != "amqps") {
+		return fmt.Errorf("invalid VISP_RABBITMQ_URL: %q", cfg.URL)
 	}
 
 	return nil

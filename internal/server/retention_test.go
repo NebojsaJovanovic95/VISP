@@ -187,7 +187,7 @@ func TestRunImageRetention(t *testing.T) {
 		t.Fatalf("initialize storage: %v", err)
 	}
 
-	server := New(db, objectStorage, 24*time.Hour, time.Hour)
+	server := New(db, objectStorage, nil, 24*time.Hour, time.Hour)
 
 	if err := server.RunImageRetention(ctx); err != nil {
 		t.Fatalf("run image retention: %v", err)
@@ -282,7 +282,7 @@ func TestRunImageRetention(t *testing.T) {
 		done := make(chan struct{})
 
 		// Use a short interval so the test doesn't have to wait an hour.
-		scheduler := New(db, objectStorage, 24*time.Hour, 100*time.Millisecond)
+		scheduler := New(db, objectStorage, nil, 24*time.Hour, 100*time.Millisecond)
 
 		go func() {
 			defer close(done)
