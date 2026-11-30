@@ -209,14 +209,15 @@ Establish the VISP Server as the central application component responsible for c
 
 The Inference Engine implements a contract; it does not implement VISP. It must not access the VISP database or depend on the Server API. Its only integration points are RabbitMQ and S3-compatible File Storage.
 
-### 6A – RabbitMQ Foundation and Configuration
+### Milestone 6A – RabbitMQ Foundation and Configuration
+**Status:** Completed
 
-- [ ] Add RabbitMQ configuration to the application configuration.
-- [ ] Load and validate RabbitMQ settings from environment variables.
-- [ ] Add the RabbitMQ client dependency.
-- [ ] Implement the initial RabbitMQ connection management.
-- [ ] Establish connection lifecycle management, including graceful shutdown.
-- [ ] Verify that the Server can connect to RabbitMQ using the configured settings.
+- [x] Add RabbitMQ configuration and environment variable validation.
+- [x] Add RabbitMQ client dependency.
+- [x] Implement initial RabbitMQ connection management.
+- [x] Integrate RabbitMQ connection into Server startup and shutdown.
+- [x] Verify Server connectivity using the configured RabbitMQ settings.
+- [x] Verify connection cleanup when the Server shuts down.
 
 ### 6B – Messaging Contracts and Topology
 

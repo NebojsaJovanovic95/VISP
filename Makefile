@@ -1,9 +1,42 @@
-.PHONY: build test coverage fmt vet run-server test-storage-integration
+.PHONY: build test coverage fmt vet run-server run-acquisition \
+	run-s3 run-rabbitmq stop-rabbitmq \
+	check-rabbitmq check-storage check-dependencies \
+	migrate-up migrate-down \
+	test-storage-integration
 
 build:
 	mkdir -p bin
 	go build -o bin/visp-server ./cmd/visp-server
 	go build -o bin/camera-acquisition ./cmd/camera-acquisition
+
+run-s3:
+	@set -a; . ./.env; set +a; \
+	AWS_ACCESS_KEY_ID="$$S3_ACCESS_KEY" \
+	AWS_SECRET_ACCESS_KEY="$$S3_SECRET_KEY" \
+	S3_BUCKET="$$S3_BUCKET" \
+	~/.local/bin/weed mini -dir="$$HOME/.local/share/seaweedfs"
+
+run-rabbitmq:
+	sudo systemctl start rabbitmq.service
+	sudo rabbitmq-diagnostics -q ping
+
+stop-rabbitmq:
+	sudo systemctl stop rabbitmq.service
+
+check-rabbitmq:
+	@systemctl is-active --quiet rabbitmq.service || { echo "RabbitMQ is not running"; exit 1; }
+	@sudo rabbitmq-diagnostics -q ping
+
+SEAWEEDFS_FILER_URL ?= http://localhost:8888
+
+check-storage:
+	@curl --fail --silent --show-error "$(SEAWEEDFS_FILER_URL)/readyz" > /dev/null \
+		|| { echo "SeaweedFS is not ready"; exit 1; }
+
+check-postgres:
+	@pg_isready -h localhost -p 5432 || { echo "PostgreSQL is not ready"; exit 1; }
+
+check-dependencies: check-postgres check-rabbitmq check-storage
 
 run-server:
 	go build -o bin/visp-server ./cmd/visp-server
