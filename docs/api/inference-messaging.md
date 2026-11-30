@@ -118,12 +118,64 @@ The `task_id` is the application-level identifier used to correlate inference jo
 - The Inference Engine preserves the task ID when producing the result.
 - The Server uses the returned task ID to identify and update the corresponding inference task.
 
+The AMQP `CorrelationId` property is set to the same `task_id` on both the inference job and inference result messages.
+
+The task ID remains in the JSON payload as well as the AMQP message property.
+
+A separate AMQP `MessageId` is not required for the initial implementation.
+
 The Inference Engine must not generate a replacement task ID.
 
-## 5. Contract Boundaries
+## 5. RabbitMQ Topology
 
-These contracts define the application-level JSON payloads exchanged between the Server and Inference Engine.
+The initial topology uses separate exchanges and queues for inference jobs and results.
 
-RabbitMQ exchanges, queues, bindings, delivery guarantees, message properties, acknowledgement behaviour, and retry policies are defined separately as part of the messaging topology and implementation.
+### 5.1 Inference Job Routing
+
+| Component | Name / Configuration |
+|---|---|
+| Exchange | `visp.inference.jobs` |
+| Exchange type | Direct |
+| Queue | Model-specific queue |
+| Routing key | `model_id` |
+
+The VISP Server publishes inference jobs to the `visp.inference.jobs` exchange.
+
+The routing key is the job's `model_id`. Each model has an associated queue bound to the exchange using its model identifier as the routing key.
+
+An Inference Engine consumes jobs from the queue associated with the model it is responsible for.
+
+An Engine must not process jobs for other models.
+
+Multiple Server instances can publish jobs to the same job exchange.
+
+### 5.2 Inference Result Routing
+
+| Component | Name / Configuration |
+|---|---|
+| Exchange | `visp.inference.results` |
+| Exchange type | Direct |
+| Queue | `visp.inference.results` |
+| Routing key | `inference.result` |
+
+The Inference Engine publishes results to the shared `visp.inference.results` exchange.
+
+Results are routed to the shared result queue, which is consumed by the VISP Server.
+
+The result is correlated to its original task using `task_id` and the AMQP `CorrelationId`.
+
+The initial implementation may use a single Server instance to publish jobs and consume results. The topology does not require result delivery to remain tied to the Server instance that originally published a job.
+
+### 5.3 Durability
+
+The initial exchanges and queues are durable so that their definitions survive RabbitMQ broker restarts.
+
+Message persistence and delivery acknowledgement behaviour are addressed by the messaging implementation.
+
+## 6. Contract Boundaries
+
+These contracts define the application-level JSON payloads and the initial RabbitMQ routing topology used between the Server and Inference Engine.
+
+RabbitMQ delivery guarantees, acknowledgement and rejection behaviour, retry policies, and failure recovery are defined separately as part of the messaging implementation.
 
 The contracts do not expose VISP database schemas to the Inference Engine. The Engine operates using the information provided in the job message and its access to File Storage.
