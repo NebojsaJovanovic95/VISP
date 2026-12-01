@@ -265,3 +265,41 @@ func (d *Database) ListImagesEligibleForRetention(
 
 	return images, nil
 }
+
+// GetLatestAvailableImageByCameraID retrieves the most recently captured
+// image for a camera whose file is available in object storage.
+func (db *Database) GetLatestAvailableImageByCameraID(
+	ctx context.Context,
+	cameraID string,
+) (Image, error) {
+	var image Image
+
+	err := db.pool.QueryRow(ctx, `
+		SELECT
+			image_id::text,
+			image_reference,
+			camera_id::text,
+			camera_snapshot,
+			captured_at,
+			file_available
+		FROM images
+		WHERE camera_id = $1
+			AND file_available = TRUE
+		ORDER BY
+			captured_at DESC,
+			image_id DESC
+		LIMIT 1
+	`, cameraID).Scan(
+		&image.ImageID,
+		&image.ImageReference,
+		&image.CameraID,
+		&image.CameraSnapshot,
+		&image.CapturedAt,
+		&image.FileAvailable,
+	)
+	if err != nil {
+		return Image{}, fmt.Errorf("get latest available image by camera ID: %w", err)
+	}
+
+	return image, nil
+}

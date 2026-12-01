@@ -19,3 +19,27 @@ The inference schedule is evaluated by the VISP Server using the creation time o
 For the initial release, scheduling state and configuration are retrieved directly from PostgreSQL. No application-level caching is introduced. PostgreSQL remains the source of truth for camera, subscription, assignment, and inference-task information.
 
 If an assignment is due but no eligible image is available, no task is created. The assignment will be evaluated again when another image from its camera is received.
+
+receiveFrameHandler
+    |
+    |-- Upload image to object storage
+    |
+    |-- Create image record in PostgreSQL
+    |
+    |-- scheduleInferenceForCamera(cameraID)
+            |
+            |-- Get active CameraSubscription details
+            |
+            |-- If none, return
+            |
+            |-- Get latest available image
+            |
+            |-- For each CameraSubscription:
+            |       |
+            |       |-- Evaluate interval schedule
+            |       |
+            |       |-- Check maximum image age
+            |       |
+            |       |-- If eligible, create inference task
+            |
+    |-- Return HTTP 201
