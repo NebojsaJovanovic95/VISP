@@ -1,6 +1,8 @@
 package messaging
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 
 	amqp "github.com/rabbitmq/amqp091-go"
@@ -14,9 +16,11 @@ const (
 
 // InferenceResultConsumer consumes inference results from RabbitMQ.
 type InferenceResultConsumer struct {
-	channel *amqp.Channel
+	channel   *amqp.Channel
+	queueName string
 }
 
+// InferenceResultDelivery represents a delivered inference result and its decoding error, if any.
 type InferenceResultDelivery struct {
 	Result   InferenceResult
 	Err      error
@@ -25,6 +29,11 @@ type InferenceResultDelivery struct {
 
 // NewInferenceResultConsumer initializes the inference result consumer.
 func NewInferenceResultConsumer(rabbitMQ *RabbitMQ) (*InferenceResultConsumer, error) {
+	return newInferenceResultConsumer(rabbitMQ, inferenceResultQueue)
+}
+
+// newInferenceResultConsumer initializes a consumer for the specified result queue.
+func newInferenceResultConsumer(rabbitMQ *RabbitMQ, queueName string) (*InferenceResultConsumer, error) {
 	if rabbitMQ == nil || rabbitMQ.IsClosed() {
 		return nil, fmt.Errorf("initialize inference result consumer: RabbitMQ connection is unavailable")
 	}
@@ -49,7 +58,7 @@ func NewInferenceResultConsumer(rabbitMQ *RabbitMQ) (*InferenceResultConsumer, e
 	}
 
 	_, err = channel.QueueDeclare(
-		inferenceResultQueue,
+		queueName,
 		true,  // durable
 		false, // auto-delete
 		false, // exclusive
@@ -62,7 +71,7 @@ func NewInferenceResultConsumer(rabbitMQ *RabbitMQ) (*InferenceResultConsumer, e
 	}
 
 	err = channel.QueueBind(
-		inferenceResultQueue,
+		queueName,
 		inferenceResultRoutingKey,
 		inferenceResultExchange,
 		false, // no-wait
@@ -74,7 +83,8 @@ func NewInferenceResultConsumer(rabbitMQ *RabbitMQ) (*InferenceResultConsumer, e
 	}
 
 	return &InferenceResultConsumer{
-		channel: channel,
+		channel:   channel,
+		queueName: queueName,
 	}, nil
 }
 
@@ -89,4 +99,50 @@ func (c *InferenceResultConsumer) Close() error {
 	}
 
 	return nil
+}
+
+// Consume registers a consumer and returns incoming inference result deliveries.
+func (c *InferenceResultConsumer) Consume(ctx context.Context) (<-chan InferenceResultDelivery, error) {
+	if c == nil || c.channel == nil {
+		return nil, fmt.Errorf("consume inference results: consumer is unavailable")
+	}
+
+	deliveries, err := c.channel.ConsumeWithContext(
+		ctx,
+		c.queueName,
+		"",
+		false, // auto-ack
+		false, // exclusive
+		false, // no-local
+		false, // no-wait
+		nil,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("register inference result consumer: %w", err)
+	}
+
+	results := make(chan InferenceResultDelivery)
+
+	go func() {
+		defer close(results)
+
+		for delivery := range deliveries {
+			var result InferenceResult
+			err := json.Unmarshal(delivery.Body, &result)
+
+			resultDelivery := InferenceResultDelivery{
+				Result:   result,
+				Err:      err,
+				delivery: delivery,
+			}
+
+			select {
+			case results <- resultDelivery:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+
+	return results, nil
 }
