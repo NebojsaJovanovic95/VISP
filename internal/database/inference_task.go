@@ -1,0 +1,101 @@
+package database
+
+import (
+	"context"
+	"fmt"
+	"time"
+)
+
+const (
+	InferenceTaskStatusPending   = "pending"
+	InferenceTaskStatusSubmitted = "submitted"
+	InferenceTaskStatusCompleted = "completed"
+	InferenceTaskStatusFailed    = "failed"
+)
+
+type InferenceTask struct {
+	TaskID               string
+	ImageID              string
+	CameraSubscriptionID string
+	ModelID              string
+	SubscriptionSnapshot []byte
+	ModelSnapshot        []byte
+	Status               string
+	SubmittedAt          time.Time
+	CompletedAt          *time.Time
+	RetryCount           int
+}
+
+// CreateInferenceTask creates a new inference task with pending status.
+func (db *Database) CreateInferenceTask(ctx context.Context, task InferenceTask) (InferenceTask, error) {
+	err := db.pool.QueryRow(ctx, `
+		INSERT INTO inference_tasks (
+			image_id,
+			camera_subscription_id,
+			model_id,
+			subscription_snapshot,
+			model_snapshot,
+			status
+		)
+		VALUES ($1, $2, $3, $4, $5, $6)
+		RETURNING
+			task_id::text,
+			submitted_at,
+			retry_count
+	`,
+		task.ImageID,
+		task.CameraSubscriptionID,
+		task.ModelID,
+		task.SubscriptionSnapshot,
+		task.ModelSnapshot,
+		InferenceTaskStatusPending,
+	).Scan(
+		&task.TaskID,
+		&task.SubmittedAt,
+		&task.RetryCount,
+	)
+	if err != nil {
+		return InferenceTask{}, fmt.Errorf("create inference task: %w", err)
+	}
+
+	task.Status = InferenceTaskStatusPending
+
+	return task, nil
+}
+
+// GetInferenceTask retrieves an inference task by its ID.
+func (db *Database) GetInferenceTask(ctx context.Context, taskID string) (InferenceTask, error) {
+	var task InferenceTask
+
+	err := db.pool.QueryRow(ctx, `
+		SELECT
+			task_id::text,
+			image_id::text,
+			camera_subscription_id::text,
+			model_id::text,
+			subscription_snapshot,
+			model_snapshot,
+			status,
+			submitted_at,
+			completed_at,
+			retry_count
+		FROM inference_tasks
+		WHERE task_id = $1
+	`, taskID).Scan(
+		&task.TaskID,
+		&task.ImageID,
+		&task.CameraSubscriptionID,
+		&task.ModelID,
+		&task.SubscriptionSnapshot,
+		&task.ModelSnapshot,
+		&task.Status,
+		&task.SubmittedAt,
+		&task.CompletedAt,
+		&task.RetryCount,
+	)
+	if err != nil {
+		return InferenceTask{}, fmt.Errorf("get inference task: %w", err)
+	}
+
+	return task, nil
+}

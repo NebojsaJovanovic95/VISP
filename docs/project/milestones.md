@@ -228,7 +228,7 @@ The Inference Engine implements a contract; it does not implement VISP. It must 
 - [x] Implement job publishing.
 - [x] Implement result consumption.
 - [x] Implement message acknowledgement and rejection behaviour.
-- [ ] Verify that jobs and results can be exchanged using the defined contracts.
+- [x] Verify that jobs and results can be exchanged using the defined contracts.
 
 ### 6C – Inference Task Database Operations
 
