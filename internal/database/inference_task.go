@@ -21,7 +21,8 @@ type InferenceTask struct {
 	SubscriptionSnapshot []byte
 	ModelSnapshot        []byte
 	Status               string
-	SubmittedAt          time.Time
+	CreatedAt            time.Time
+	SubmittedAt          *time.Time
 	CompletedAt          *time.Time
 	RetryCount           int
 }
@@ -40,7 +41,7 @@ func (db *Database) CreateInferenceTask(ctx context.Context, task InferenceTask)
 		VALUES ($1, $2, $3, $4, $5, $6)
 		RETURNING
 			task_id::text,
-			submitted_at,
+			created_at,
 			retry_count
 	`,
 		task.ImageID,
@@ -51,7 +52,7 @@ func (db *Database) CreateInferenceTask(ctx context.Context, task InferenceTask)
 		InferenceTaskStatusPending,
 	).Scan(
 		&task.TaskID,
-		&task.SubmittedAt,
+		&task.CreatedAt,
 		&task.RetryCount,
 	)
 	if err != nil {
@@ -76,6 +77,7 @@ func (db *Database) GetInferenceTask(ctx context.Context, taskID string) (Infere
 			subscription_snapshot,
 			model_snapshot,
 			status,
+			created_at,
 			submitted_at,
 			completed_at,
 			retry_count
@@ -89,6 +91,7 @@ func (db *Database) GetInferenceTask(ctx context.Context, taskID string) (Infere
 		&task.SubscriptionSnapshot,
 		&task.ModelSnapshot,
 		&task.Status,
+		&task.CreatedAt,
 		&task.SubmittedAt,
 		&task.CompletedAt,
 		&task.RetryCount,
@@ -115,6 +118,10 @@ func (db *Database) UpdateInferenceTaskStatus(ctx context.Context, taskID, statu
 		UPDATE inference_tasks
 		SET
 			status = $2,
+			submitted_at = CASE
+				WHEN $2 = $5 THEN COALESCE(submitted_at, NOW())
+				ELSE submitted_at
+			END,
 			completed_at = CASE
 				WHEN $2 IN ($3, $4) THEN COALESCE(completed_at, NOW())
 				ELSE NULL
@@ -125,6 +132,7 @@ func (db *Database) UpdateInferenceTaskStatus(ctx context.Context, taskID, statu
 		status,
 		InferenceTaskStatusCompleted,
 		InferenceTaskStatusFailed,
+		InferenceTaskStatusSubmitted,
 	)
 	if err != nil {
 		return fmt.Errorf("update inference task status: %w", err)

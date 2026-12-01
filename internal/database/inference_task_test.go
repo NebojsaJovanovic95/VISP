@@ -3,7 +3,7 @@ package database
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"os"
 	"reflect"
 	"testing"
@@ -11,6 +11,7 @@ import (
 
 	"github.com/NebojsaJovanovic95/VISP/internal/config"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 func newInferenceTaskTestDB(t *testing.T) *Database {
@@ -199,8 +200,14 @@ func TestCreateInferenceTask(t *testing.T) {
 	if created.RetryCount != 0 {
 		t.Errorf("expected retry count 0, got %d", created.RetryCount)
 	}
-	if created.SubmittedAt.IsZero() {
-		t.Error("expected submitted_at to be populated")
+	if created.CreatedAt.IsZero() {
+		t.Error("expected created_at to be populated")
+	}
+	if created.SubmittedAt != nil {
+		t.Error("expected submitted_at to be nil for a pending task")
+	}
+	if created.CompletedAt != nil {
+		t.Error("expected completed_at to be nil for a pending task")
 	}
 	if created.ImageID != task.ImageID ||
 		created.CameraSubscriptionID != task.CameraSubscriptionID ||
@@ -258,6 +265,15 @@ func TestGetInferenceTask(t *testing.T) {
 	if retrieved.RetryCount != 0 {
 		t.Errorf("expected retry count 0, got %d", retrieved.RetryCount)
 	}
+	if !retrieved.CreatedAt.Equal(created.CreatedAt) {
+		t.Errorf("expected created_at %v, got %v", created.CreatedAt, retrieved.CreatedAt)
+	}
+	if retrieved.SubmittedAt != nil {
+		t.Error("expected submitted_at to be nil for a pending task")
+	}
+	if retrieved.CompletedAt != nil {
+		t.Error("expected completed_at to be nil for a pending task")
+	}
 	assertJSONEqual(t, "subscription snapshot", retrieved.SubscriptionSnapshot, task.SubscriptionSnapshot)
 	assertJSONEqual(t, "model snapshot", retrieved.ModelSnapshot, task.ModelSnapshot)
 }
@@ -279,60 +295,64 @@ func TestGetInferenceTaskNotFound(t *testing.T) {
 }
 
 func isNoRowsError(err error) bool {
-	return fmt.Sprintf("%v", err) != ""
+	return errors.Is(err, pgx.ErrNoRows)
 }
 
 func TestUpdateInferenceTaskStatus(t *testing.T) {
 	db := newInferenceTaskTestDB(t)
-	task := createInferenceTaskTestFixture(t, db)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	created, err := db.CreateInferenceTask(ctx, task)
+	fixture := createInferenceTaskTestFixture(t, db)
+
+	created, err := db.CreateInferenceTask(ctx, fixture)
 	if err != nil {
 		t.Fatalf("create inference task: %v", err)
 	}
 
 	t.Cleanup(func() {
-		cleanupCtx, cleanupCancel := context.WithTimeout(
-			context.Background(),
-			5*time.Second,
-		)
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cleanupCancel()
 
-		_, err := db.pool.Exec(cleanupCtx,
-			`DELETE FROM inference_tasks WHERE task_id = $1`, created.TaskID)
+		_, err := db.pool.Exec(cleanupCtx, `
+			DELETE FROM inference_tasks WHERE task_id = $1
+		`, created.TaskID)
 		if err != nil {
-			t.Errorf("delete test inference task: %v", err)
+			t.Errorf("delete inference task: %v", err)
 		}
 	})
 
 	tests := []struct {
-		name            string
-		status          string
-		wantCompletedAt bool
+		name             string
+		status           string
+		wantSubmittedAt  bool
+		wantCompletedAt  bool
+		repeatSubmission bool
 	}{
 		{
-			name:   "submitted",
-			status: InferenceTaskStatusSubmitted,
+			name:             "submitted",
+			status:           InferenceTaskStatusSubmitted,
+			wantSubmittedAt:  true,
+			repeatSubmission: true,
 		},
 		{
 			name:            "completed",
 			status:          InferenceTaskStatusCompleted,
+			wantSubmittedAt: true,
 			wantCompletedAt: true,
 		},
 		{
 			name:            "failed",
 			status:          InferenceTaskStatusFailed,
+			wantSubmittedAt: true,
 			wantCompletedAt: true,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := db.UpdateInferenceTaskStatus(ctx, created.TaskID, tt.status)
-			if err != nil {
+			if err := db.UpdateInferenceTaskStatus(ctx, created.TaskID, tt.status); err != nil {
 				t.Fatalf("update inference task status: %v", err)
 			}
 
@@ -345,8 +365,41 @@ func TestUpdateInferenceTaskStatus(t *testing.T) {
 				t.Errorf("expected status %q, got %q", tt.status, updated.Status)
 			}
 
+			if tt.repeatSubmission {
+				if updated.SubmittedAt == nil {
+					t.Fatal("expected submitted_at after successful submission")
+				}
+
+				firstSubmissionTime := *updated.SubmittedAt
+
+				if err := db.UpdateInferenceTaskStatus(ctx, created.TaskID, tt.status); err != nil {
+					t.Fatalf("repeat inference task status update: %v", err)
+				}
+
+				updated, err = db.GetInferenceTask(ctx, created.TaskID)
+				if err != nil {
+					t.Fatalf("get inference task after repeated update: %v", err)
+				}
+
+				if updated.SubmittedAt == nil {
+					t.Fatal("expected submitted_at after repeated submission update")
+				}
+
+				if !updated.SubmittedAt.Equal(firstSubmissionTime) {
+					t.Error("repeated submission update changed submitted_at")
+				}
+			}
+
+			if tt.wantSubmittedAt && updated.SubmittedAt == nil {
+				t.Error("expected submitted_at to be set")
+			}
+
+			if !tt.wantSubmittedAt && updated.SubmittedAt != nil {
+				t.Error("expected submitted_at to be nil")
+			}
+
 			if tt.wantCompletedAt && updated.CompletedAt == nil {
-				t.Error("expected completed_at to be populated")
+				t.Error("expected completed_at to be set")
 			}
 
 			if !tt.wantCompletedAt && updated.CompletedAt != nil {
