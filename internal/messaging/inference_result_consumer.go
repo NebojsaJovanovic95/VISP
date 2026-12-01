@@ -146,3 +146,29 @@ func (c *InferenceResultConsumer) Consume(ctx context.Context) (<-chan Inference
 
 	return results, nil
 }
+
+// Ack acknowledges the inference result delivery.
+func (d *InferenceResultDelivery) Ack() error {
+	if d == nil || d.delivery.Acknowledger == nil {
+		return fmt.Errorf("acknowledge inference result: delivery is unavailable")
+	}
+
+	if err := d.delivery.Ack(false); err != nil {
+		return fmt.Errorf("acknowledge inference result: %w", err)
+	}
+
+	return nil
+}
+
+// Reject rejects the inference result delivery.
+func (d *InferenceResultDelivery) Reject(requeue bool) error {
+	if d == nil || d.delivery.Acknowledger == nil {
+		return fmt.Errorf("reject inference result: delivery is unavailable")
+	}
+
+	if err := d.delivery.Reject(requeue); err != nil {
+		return fmt.Errorf("reject inference result: %w", err)
+	}
+
+	return nil
+}

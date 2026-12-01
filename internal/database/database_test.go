@@ -992,7 +992,7 @@ func TestListImagesEligibleForRetention(t *testing.T) {
 		t.Fatalf("insert test camera: %v", err)
 	}
 
-	cutoff := time.Now().UTC().Add(-24 * time.Hour)
+	cutoff := time.Now().UTC().Truncate(time.Microsecond).Add(-24 * time.Hour)
 
 	oldImageID := uuid.NewString()
 	recentImageID := uuid.NewString()

@@ -225,9 +225,9 @@ The Inference Engine implements a contract; it does not implement VISP. It must 
 - [x] Define the inference result message contract.
 - [x] Define message identifiers and task correlation.
 - [x] Define the initial RabbitMQ exchanges, queues, and bindings.
-- [ ] Implement job publishing.
-- [ ] Implement result consumption.
-- [ ] Implement message acknowledgement and rejection behaviour.
+- [x] Implement job publishing.
+- [x] Implement result consumption.
+- [x] Implement message acknowledgement and rejection behaviour.
 - [ ] Verify that jobs and results can be exchanged using the defined contracts.
 
 ### 6C – Inference Task Database Operations
