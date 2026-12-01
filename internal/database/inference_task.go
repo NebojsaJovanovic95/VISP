@@ -111,7 +111,7 @@ func (db *Database) UpdateInferenceTaskStatus(ctx context.Context, taskID, statu
 		return fmt.Errorf("update inference task status: invalid status %q", status)
 	}
 
-	_, err := db.pool.Exec(ctx, `
+	tag, err := db.pool.Exec(ctx, `
 		UPDATE inference_tasks
 		SET
 			status = $2,
@@ -128,6 +128,32 @@ func (db *Database) UpdateInferenceTaskStatus(ctx context.Context, taskID, statu
 	)
 	if err != nil {
 		return fmt.Errorf("update inference task status: %w", err)
+	}
+
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("update inference task status: task %s not found", taskID)
+	}
+
+	return nil
+}
+
+// UpdateInferenceTaskRetryCount records the task's retry count.
+func (db *Database) UpdateInferenceTaskRetryCount(ctx context.Context, taskID string, retryCount int) error {
+	if retryCount < 0 {
+		return fmt.Errorf("update inference task retry count: retry count cannot be negative")
+	}
+
+	tag, err := db.pool.Exec(ctx, `
+		UPDATE inference_tasks
+		SET retry_count = $2
+		WHERE task_id = $1
+	`, taskID, retryCount)
+	if err != nil {
+		return fmt.Errorf("update inference task retry count: %w", err)
+	}
+
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("update inference task retry count: task %s not found", taskID)
 	}
 
 	return nil

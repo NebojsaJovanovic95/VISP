@@ -1,0 +1,161 @@
+package database
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type InferenceResult struct {
+	ResultID           string
+	TaskID             string
+	Status             string
+	CompletedAt        time.Time
+	ProcessingDuration time.Duration
+	DetectionCount     int
+	ResultMetadata     []byte
+}
+
+type Detection struct {
+	DetectionID string
+	ResultID    string
+	ClassID     int
+	ClassName   string
+	Confidence  float64
+	XMin        float64
+	YMin        float64
+	Width       float64
+	Height      float64
+}
+
+// CreateInferenceResult persists an inference result and its detections atomically.
+func (db *Database) CreateInferenceResult(ctx context.Context, result InferenceResult, detections []Detection) (InferenceResult, error) {
+	tx, err := db.pool.Begin(ctx)
+	if err != nil {
+		return InferenceResult{}, fmt.Errorf("begin inference result transaction: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	if err := createInferenceResult(ctx, tx, &result, detections); err != nil {
+		return InferenceResult{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return InferenceResult{}, fmt.Errorf("commit inference result transaction: %w", err)
+	}
+
+	return result, nil
+}
+
+// CreateInferenceResultAndCompleteTask persists an inference result and completes its task atomically.
+func (db *Database) CreateInferenceResultAndCompleteTask(
+	ctx context.Context,
+	result InferenceResult,
+	detections []Detection,
+	retryCount int,
+) (InferenceResult, error) {
+	if retryCount < 0 {
+		return InferenceResult{}, fmt.Errorf("complete inference task: retry count cannot be negative")
+	}
+
+	tx, err := db.pool.Begin(ctx)
+	if err != nil {
+		return InferenceResult{}, fmt.Errorf("begin inference result transaction: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	if err := createInferenceResult(ctx, tx, &result, detections); err != nil {
+		return InferenceResult{}, err
+	}
+
+	tag, err := tx.Exec(ctx, `
+		UPDATE inference_tasks
+		SET
+			status = $2,
+			retry_count = $3,
+			completed_at = NOW()
+		WHERE task_id = $1
+	`,
+		result.TaskID,
+		InferenceTaskStatusCompleted,
+		retryCount,
+	)
+	if err != nil {
+		return InferenceResult{}, fmt.Errorf("complete inference task: %w", err)
+	}
+
+	if tag.RowsAffected() == 0 {
+		return InferenceResult{}, fmt.Errorf("complete inference task: task %s not found", result.TaskID)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return InferenceResult{}, fmt.Errorf("commit inference result transaction: %w", err)
+	}
+
+	return result, nil
+}
+
+func createInferenceResult(
+	ctx context.Context,
+	tx pgx.Tx,
+	result *InferenceResult,
+	detections []Detection,
+) error {
+	result.DetectionCount = len(detections)
+
+	err := tx.QueryRow(ctx, `
+		INSERT INTO inference_results (
+			task_id,
+			status,
+			completed_at,
+			processing_duration,
+			detection_count,
+			result_metadata
+		)
+		VALUES (
+			$1, $2, $3, $4 * INTERVAL '1 microsecond', $5, $6
+		)
+		RETURNING result_id::text
+	`,
+		result.TaskID,
+		result.Status,
+		result.CompletedAt,
+		result.ProcessingDuration.Microseconds(),
+		result.DetectionCount,
+		result.ResultMetadata,
+	).Scan(&result.ResultID)
+	if err != nil {
+		return fmt.Errorf("create inference result: %w", err)
+	}
+
+	for _, detection := range detections {
+		_, err := tx.Exec(ctx, `
+			INSERT INTO detections (
+				result_id,
+				class_id,
+				class_name,
+				confidence,
+				x_min,
+				y_min,
+				width,
+				height
+			)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		`,
+			result.ResultID,
+			detection.ClassID,
+			detection.ClassName,
+			detection.Confidence,
+			detection.XMin,
+			detection.YMin,
+			detection.Width,
+			detection.Height,
+		)
+		if err != nil {
+			return fmt.Errorf("create inference detection: %w", err)
+		}
+	}
+
+	return nil
+}

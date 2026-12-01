@@ -295,7 +295,13 @@ func TestUpdateInferenceTaskStatus(t *testing.T) {
 	}
 
 	t.Cleanup(func() {
-		_, err := db.pool.Exec(ctx,
+		cleanupCtx, cleanupCancel := context.WithTimeout(
+			context.Background(),
+			5*time.Second,
+		)
+		defer cleanupCancel()
+
+		_, err := db.pool.Exec(cleanupCtx,
 			`DELETE FROM inference_tasks WHERE task_id = $1`, created.TaskID)
 		if err != nil {
 			t.Errorf("delete test inference task: %v", err)
@@ -359,5 +365,86 @@ func TestUpdateInferenceTaskStatusInvalid(t *testing.T) {
 	err := db.UpdateInferenceTaskStatus(ctx, uuid.NewString(), "invalid")
 	if err == nil {
 		t.Fatal("expected error for invalid status")
+	}
+}
+
+func TestUpdateInferenceTaskRetryCount(t *testing.T) {
+	db := newInferenceTaskTestDB(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	fixture := createInferenceTaskTestFixture(t, db)
+
+	created, err := db.CreateInferenceTask(ctx, fixture)
+	if err != nil {
+		t.Fatalf("create inference task: %v", err)
+	}
+
+	t.Cleanup(func() {
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cleanupCancel()
+
+		_, err := db.pool.Exec(cleanupCtx, `
+			DELETE FROM inference_tasks WHERE task_id = $1
+		`, created.TaskID)
+		if err != nil {
+			t.Errorf("delete inference task: %v", err)
+		}
+	})
+
+	// Record the retry count.
+	if err := db.UpdateInferenceTaskRetryCount(ctx, created.TaskID, 3); err != nil {
+		t.Fatalf("update inference task retry count: %v", err)
+	}
+
+	task, err := db.GetInferenceTask(ctx, created.TaskID)
+	if err != nil {
+		t.Fatalf("get inference task: %v", err)
+	}
+
+	if task.RetryCount != 3 {
+		t.Errorf("expected retry count 3, got %d", task.RetryCount)
+	}
+
+	// Verify that the count can be overwritten.
+	if err := db.UpdateInferenceTaskRetryCount(ctx, created.TaskID, 5); err != nil {
+		t.Fatalf("update inference task retry count: %v", err)
+	}
+
+	task, err = db.GetInferenceTask(ctx, created.TaskID)
+	if err != nil {
+		t.Fatalf("get inference task: %v", err)
+	}
+
+	if task.RetryCount != 5 {
+		t.Errorf("expected retry count 5, got %d", task.RetryCount)
+	}
+
+	// Negative retry counts must be rejected.
+	if err := db.UpdateInferenceTaskRetryCount(ctx, created.TaskID, -1); err == nil {
+		t.Fatal("expected error for negative retry count")
+	}
+
+	// Verify that the existing count was not changed.
+	task, err = db.GetInferenceTask(ctx, created.TaskID)
+	if err != nil {
+		t.Fatalf("get inference task: %v", err)
+	}
+
+	if task.RetryCount != 5 {
+		t.Errorf("expected retry count to remain 5, got %d", task.RetryCount)
+	}
+}
+
+func TestUpdateInferenceTaskStatusNotFound(t *testing.T) {
+	db := newInferenceTaskTestDB(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	err := db.UpdateInferenceTaskStatus(ctx, "00000000-0000-0000-0000-000000000000", InferenceTaskStatusSubmitted)
+	if err == nil {
+		t.Fatal("expected error when updating nonexistent inference task")
 	}
 }

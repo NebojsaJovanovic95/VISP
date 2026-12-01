@@ -220,6 +220,7 @@ The Inference Engine implements a contract; it does not implement VISP. It must 
 - [x] Verify connection cleanup when the Server shuts down.
 
 ### 6B – Messaging Contracts and Topology
+**Status:** Completed
 
 - [x] Define the inference job message contract.
 - [x] Define the inference result message contract.
@@ -231,15 +232,16 @@ The Inference Engine implements a contract; it does not implement VISP. It must 
 - [x] Verify that jobs and results can be exchanged using the defined contracts.
 
 ### 6C – Inference Task Database Operations
+**Status:** Completed
 
-- [ ] Review the existing inference task and result schema against the intended workflow.
-- [ ] Implement the database operations required to create inference tasks.
-- [ ] Enforce the unique relationship between an image and a CameraSubscription.
-- [ ] Implement task retrieval and status updates.
-- [ ] Implement retry-count management.
-- [ ] Implement database operations required to persist inference results and detections.
-- [ ] Ensure task and result updates can be performed safely and consistently.
-- [ ] Add automated database tests for inference task and result operations.
+- [x] Review the existing inference task and result schema against the intended workflow.
+- [x] Implement the database operations required to create inference tasks.
+- [x] Enforce the unique relationship between an image and a CameraSubscription.
+- [x] Implement task retrieval and status updates.
+- [x] Implement retry-count management.
+- [x] Implement database operations required to persist inference results and detections.
+- [x] Ensure task and result updates can be performed safely and consistently.
+- [x] Add automated database tests for inference task and result operations.
 
 ### 6D – Inference Scheduling
 

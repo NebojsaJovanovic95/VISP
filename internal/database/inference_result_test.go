@@ -1,0 +1,457 @@
+package database
+
+import (
+	"context"
+	"testing"
+	"time"
+)
+
+func TestCreateInferenceResult(t *testing.T) {
+	db := newInferenceTaskTestDB(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	taskID := createInferenceResultTestTask(t, db, ctx)
+
+	result := InferenceResult{
+		TaskID:             taskID,
+		Status:             "success",
+		CompletedAt:        time.Now().UTC().Truncate(time.Microsecond),
+		ProcessingDuration: 420 * time.Millisecond,
+		ResultMetadata:     []byte(`{"engine_version":"1.0"}`),
+	}
+
+	detections := []Detection{
+		{
+			ClassID:    0,
+			ClassName:  "person",
+			Confidence: 0.95,
+			XMin:       0.1,
+			YMin:       0.2,
+			Width:      0.3,
+			Height:     0.4,
+		},
+		{
+			ClassID:    1,
+			ClassName:  "helmet",
+			Confidence: 0.87,
+			XMin:       0.5,
+			YMin:       0.2,
+			Width:      0.2,
+			Height:     0.3,
+		},
+	}
+
+	created, err := db.CreateInferenceResult(ctx, result, detections)
+	if err != nil {
+		t.Fatalf("create inference result: %v", err)
+	}
+
+	if created.ResultID == "" {
+		t.Fatal("expected generated result ID")
+	}
+
+	if created.DetectionCount != len(detections) {
+		t.Errorf("expected detection count %d, got %d", len(detections), created.DetectionCount)
+	}
+
+	t.Cleanup(func() {
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cleanupCancel()
+
+		_, err := db.pool.Exec(cleanupCtx, `
+			DELETE FROM detections WHERE result_id = $1
+		`, created.ResultID)
+		if err != nil {
+			t.Errorf("delete detections: %v", err)
+		}
+
+		_, err = db.pool.Exec(cleanupCtx, `
+			DELETE FROM inference_results WHERE result_id = $1
+		`, created.ResultID)
+		if err != nil {
+			t.Errorf("delete inference result: %v", err)
+		}
+	})
+
+	var (
+		status             string
+		completedAt        time.Time
+		processingDuration int64
+		detectionCount     int
+		resultMetadata     []byte
+	)
+
+	err = db.pool.QueryRow(ctx, `
+		SELECT
+			status,
+			completed_at,
+			(EXTRACT(EPOCH FROM processing_duration) * 1000000)::bigint,
+			detection_count,
+			result_metadata
+		FROM inference_results
+		WHERE result_id = $1
+	`, created.ResultID).Scan(
+		&status,
+		&completedAt,
+		&processingDuration,
+		&detectionCount,
+		&resultMetadata,
+	)
+	if err != nil {
+		t.Fatalf("get persisted inference result: %v", err)
+	}
+
+	if status != result.Status {
+		t.Errorf("expected status %q, got %q", result.Status, status)
+	}
+
+	if !completedAt.Equal(result.CompletedAt) {
+		t.Errorf("expected completed_at %v, got %v", result.CompletedAt, completedAt)
+	}
+
+	if processingDuration != result.ProcessingDuration.Microseconds() {
+		t.Errorf("expected processing duration %d microseconds, got %d", result.ProcessingDuration.Microseconds(), processingDuration)
+	}
+
+	if detectionCount != len(detections) {
+		t.Errorf("expected persisted detection count %d, got %d", len(detections), detectionCount)
+	}
+
+	assertJSONEqual(t, "result metadata", resultMetadata, result.ResultMetadata)
+
+	var persistedDetectionCount int
+
+	err = db.pool.QueryRow(ctx, `
+		SELECT COUNT(*)
+		FROM detections
+		WHERE result_id = $1
+	`, created.ResultID).Scan(&persistedDetectionCount)
+	if err != nil {
+		t.Fatalf("count persisted detections: %v", err)
+	}
+
+	if persistedDetectionCount != len(detections) {
+		t.Errorf("expected %d persisted detections, got %d", len(detections), persistedDetectionCount)
+	}
+}
+
+func TestCreateInferenceResultWithoutDetections(t *testing.T) {
+	db := newInferenceTaskTestDB(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	taskID := createInferenceResultTestTask(t, db, ctx)
+
+	result := InferenceResult{
+		TaskID:             taskID,
+		Status:             "success",
+		CompletedAt:        time.Now().UTC().Truncate(time.Microsecond),
+		ProcessingDuration: 250 * time.Millisecond,
+	}
+
+	created, err := db.CreateInferenceResult(ctx, result, nil)
+	if err != nil {
+		t.Fatalf("create inference result without detections: %v", err)
+	}
+
+	if created.ResultID == "" {
+		t.Fatal("expected generated result ID")
+	}
+
+	if created.DetectionCount != 0 {
+		t.Errorf("expected detection count 0, got %d", created.DetectionCount)
+	}
+
+	t.Cleanup(func() {
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cleanupCancel()
+
+		_, err := db.pool.Exec(cleanupCtx, `
+			DELETE FROM inference_results WHERE result_id = $1
+		`, created.ResultID)
+		if err != nil {
+			t.Errorf("delete inference result: %v", err)
+		}
+	})
+
+	var (
+		detectionCount          int
+		persistedDetectionCount int
+	)
+
+	err = db.pool.QueryRow(ctx, `
+		SELECT detection_count
+		FROM inference_results
+		WHERE result_id = $1
+	`, created.ResultID).Scan(&detectionCount)
+	if err != nil {
+		t.Fatalf("get persisted detection count: %v", err)
+	}
+
+	err = db.pool.QueryRow(ctx, `
+		SELECT COUNT(*)
+		FROM detections
+		WHERE result_id = $1
+	`, created.ResultID).Scan(&persistedDetectionCount)
+	if err != nil {
+		t.Fatalf("count persisted detections: %v", err)
+	}
+
+	if detectionCount != 0 {
+		t.Errorf("expected persisted detection count 0, got %d", detectionCount)
+	}
+
+	if persistedDetectionCount != 0 {
+		t.Errorf("expected 0 detection records, got %d", persistedDetectionCount)
+	}
+}
+
+// createInferenceResultTestTask creates a task for inference result tests.
+func createInferenceResultTestTask(t *testing.T, db *Database, ctx context.Context) string {
+	t.Helper()
+
+	fixture := createInferenceTaskTestFixture(t, db)
+
+	task, err := db.CreateInferenceTask(ctx, fixture)
+	if err != nil {
+		t.Fatalf("create inference task: %v", err)
+	}
+
+	t.Cleanup(func() {
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cleanupCancel()
+
+		_, err := db.pool.Exec(cleanupCtx, `
+		DELETE FROM detections
+		WHERE result_id IN (
+			SELECT result_id
+			FROM inference_results
+			WHERE task_id = $1
+		)
+	`, task.TaskID)
+		if err != nil {
+			t.Errorf("delete inference detections: %v", err)
+		}
+
+		_, err = db.pool.Exec(cleanupCtx, `
+		DELETE FROM inference_results
+		WHERE task_id = $1
+	`, task.TaskID)
+		if err != nil {
+			t.Errorf("delete inference result: %v", err)
+		}
+
+		_, err = db.pool.Exec(cleanupCtx, `
+		DELETE FROM inference_tasks WHERE task_id = $1
+	`, task.TaskID)
+		if err != nil {
+			t.Errorf("delete inference task: %v", err)
+		}
+	})
+
+	return task.TaskID
+}
+
+func TestCreateInferenceResultRollsBackOnDetectionFailure(t *testing.T) {
+	db := newInferenceTaskTestDB(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	taskID := createInferenceResultTestTask(t, db, ctx)
+
+	result := InferenceResult{
+		TaskID:             taskID,
+		Status:             "success",
+		CompletedAt:        time.Now().UTC().Truncate(time.Microsecond),
+		ProcessingDuration: 420 * time.Millisecond,
+	}
+
+	detections := []Detection{
+		{
+			ClassID:    0,
+			ClassName:  "person",
+			Confidence: 1.5, // Violates the database constraint.
+			XMin:       0.1,
+			YMin:       0.2,
+			Width:      0.3,
+			Height:     0.4,
+		},
+	}
+
+	_, err := db.CreateInferenceResult(ctx, result, detections)
+	if err == nil {
+		t.Fatal("expected error when inserting invalid detection")
+	}
+
+	var resultCount int
+
+	err = db.pool.QueryRow(ctx, `
+		SELECT COUNT(*)
+		FROM inference_results
+		WHERE task_id = $1
+	`, taskID).Scan(&resultCount)
+	if err != nil {
+		t.Fatalf("count inference results: %v", err)
+	}
+
+	if resultCount != 0 {
+		t.Errorf("expected no persisted inference result, got %d", resultCount)
+	}
+}
+
+func TestCreateInferenceResultAndCompleteTask(t *testing.T) {
+	db := newInferenceTaskTestDB(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	taskID := createInferenceResultTestTask(t, db, ctx)
+
+	result := InferenceResult{
+		TaskID:             taskID,
+		Status:             "success",
+		CompletedAt:        time.Now().UTC(),
+		ProcessingDuration: 420 * time.Millisecond,
+		ResultMetadata:     []byte(`{"engine":"test"}`),
+	}
+
+	detections := []Detection{
+		{
+			ClassID:    0,
+			ClassName:  "person",
+			Confidence: 0.95,
+			XMin:       0.1,
+			YMin:       0.2,
+			Width:      0.3,
+			Height:     0.4,
+		},
+	}
+
+	got, err := db.CreateInferenceResultAndCompleteTask(ctx, result, detections, 2)
+	if err != nil {
+		t.Fatalf("create inference result and complete task: %v", err)
+	}
+
+	if got.ResultID == "" {
+		t.Fatal("expected result ID to be populated")
+	}
+	if got.DetectionCount != len(detections) {
+		t.Errorf("expected detection count %d, got %d", len(detections), got.DetectionCount)
+	}
+
+	updatedTask, err := db.GetInferenceTask(ctx, taskID)
+	if err != nil {
+		t.Fatalf("get completed inference task: %v", err)
+	}
+
+	if updatedTask.Status != InferenceTaskStatusCompleted {
+		t.Errorf("expected task status %q, got %q", InferenceTaskStatusCompleted, updatedTask.Status)
+	}
+	if updatedTask.RetryCount != 2 {
+		t.Errorf("expected retry count 2, got %d", updatedTask.RetryCount)
+	}
+	if updatedTask.CompletedAt == nil {
+		t.Fatal("expected task completed_at to be set")
+	}
+
+	var detectionCount int
+	err = db.pool.QueryRow(ctx, `
+		SELECT COUNT(*)
+		FROM detections
+		WHERE result_id = $1
+	`, got.ResultID).Scan(&detectionCount)
+	if err != nil {
+		t.Fatalf("count persisted detections: %v", err)
+	}
+
+	if detectionCount != len(detections) {
+		t.Errorf("expected %d persisted detections, got %d", len(detections), detectionCount)
+	}
+}
+
+func TestCreateInferenceResultAndCompleteTaskRollsBackOnTaskUpdateFailure(t *testing.T) {
+	db := newInferenceTaskTestDB(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	taskID := createInferenceResultTestTask(t, db, ctx)
+
+	_, err := db.pool.Exec(ctx, `
+		CREATE OR REPLACE FUNCTION visp_test_fail_inference_task_update()
+		RETURNS TRIGGER AS $$
+		BEGIN
+			RAISE EXCEPTION 'forced task update failure';
+		END;
+		$$ LANGUAGE plpgsql
+	`)
+	if err != nil {
+		t.Fatalf("create test trigger function: %v", err)
+	}
+
+	_, err = db.pool.Exec(ctx, `
+		CREATE TRIGGER visp_test_fail_inference_task_update
+		BEFORE UPDATE ON inference_tasks
+		FOR EACH ROW
+		EXECUTE FUNCTION visp_test_fail_inference_task_update()
+	`)
+	if err != nil {
+		t.Fatalf("create test trigger: %v", err)
+	}
+
+	t.Cleanup(func() {
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cleanupCancel()
+
+		_, _ = db.pool.Exec(cleanupCtx, `
+			DROP TRIGGER IF EXISTS visp_test_fail_inference_task_update ON inference_tasks
+		`)
+		_, _ = db.pool.Exec(cleanupCtx, `
+			DROP FUNCTION IF EXISTS visp_test_fail_inference_task_update()
+		`)
+	})
+
+	result := InferenceResult{
+		TaskID:      taskID,
+		Status:      "success",
+		CompletedAt: time.Now().UTC(),
+	}
+
+	_, err = db.CreateInferenceResultAndCompleteTask(ctx, result, nil, 2)
+	if err == nil {
+		t.Fatal("expected task update to fail")
+	}
+
+	var resultCount int
+	err = db.pool.QueryRow(ctx, `
+		SELECT COUNT(*)
+		FROM inference_results
+		WHERE task_id = $1
+	`, taskID).Scan(&resultCount)
+	if err != nil {
+		t.Fatalf("count inference results: %v", err)
+	}
+
+	if resultCount != 0 {
+		t.Errorf("expected no persisted inference result after rollback, got %d", resultCount)
+	}
+
+	updatedTask, err := db.GetInferenceTask(ctx, taskID)
+	if err != nil {
+		t.Fatalf("get inference task: %v", err)
+	}
+
+	if updatedTask.Status != InferenceTaskStatusPending {
+		t.Errorf("expected task status %q after rollback, got %q", InferenceTaskStatusPending, updatedTask.Status)
+	}
+	if updatedTask.RetryCount != 0 {
+		t.Errorf("expected retry count 0 after rollback, got %d", updatedTask.RetryCount)
+	}
+	if updatedTask.CompletedAt != nil {
+		t.Errorf("expected completed_at to remain nil after rollback, got %v", *updatedTask.CompletedAt)
+	}
+}
