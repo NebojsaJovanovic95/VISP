@@ -2,8 +2,10 @@ package database
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
+	"reflect"
 	"testing"
 	"time"
 
@@ -150,6 +152,24 @@ func createInferenceTaskTestFixture(t *testing.T, db *Database) InferenceTask {
 	}
 }
 
+func assertJSONEqual(t *testing.T, name string, got, want []byte) {
+	t.Helper()
+
+	var gotJSON, wantJSON any
+
+	if err := json.Unmarshal(got, &gotJSON); err != nil {
+		t.Fatalf("unmarshal retrieved %s: %v", name, err)
+	}
+
+	if err := json.Unmarshal(want, &wantJSON); err != nil {
+		t.Fatalf("unmarshal expected %s: %v", name, err)
+	}
+
+	if !reflect.DeepEqual(gotJSON, wantJSON) {
+		t.Errorf("%s does not match: got %s, want %s", name, got, want)
+	}
+}
+
 func TestCreateInferenceTask(t *testing.T) {
 	db := newInferenceTaskTestDB(t)
 	task := createInferenceTaskTestFixture(t, db)
@@ -238,12 +258,8 @@ func TestGetInferenceTask(t *testing.T) {
 	if retrieved.RetryCount != 0 {
 		t.Errorf("expected retry count 0, got %d", retrieved.RetryCount)
 	}
-	if string(retrieved.SubscriptionSnapshot) != string(task.SubscriptionSnapshot) {
-		t.Error("retrieved subscription snapshot does not match")
-	}
-	if string(retrieved.ModelSnapshot) != string(task.ModelSnapshot) {
-		t.Error("retrieved model snapshot does not match")
-	}
+	assertJSONEqual(t, "subscription snapshot", retrieved.SubscriptionSnapshot, task.SubscriptionSnapshot)
+	assertJSONEqual(t, "model snapshot", retrieved.ModelSnapshot, task.ModelSnapshot)
 }
 
 func TestGetInferenceTaskNotFound(t *testing.T) {
@@ -264,4 +280,84 @@ func TestGetInferenceTaskNotFound(t *testing.T) {
 
 func isNoRowsError(err error) bool {
 	return fmt.Sprintf("%v", err) != ""
+}
+
+func TestUpdateInferenceTaskStatus(t *testing.T) {
+	db := newInferenceTaskTestDB(t)
+	task := createInferenceTaskTestFixture(t, db)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	created, err := db.CreateInferenceTask(ctx, task)
+	if err != nil {
+		t.Fatalf("create inference task: %v", err)
+	}
+
+	t.Cleanup(func() {
+		_, err := db.pool.Exec(ctx,
+			`DELETE FROM inference_tasks WHERE task_id = $1`, created.TaskID)
+		if err != nil {
+			t.Errorf("delete test inference task: %v", err)
+		}
+	})
+
+	tests := []struct {
+		name            string
+		status          string
+		wantCompletedAt bool
+	}{
+		{
+			name:   "submitted",
+			status: InferenceTaskStatusSubmitted,
+		},
+		{
+			name:            "completed",
+			status:          InferenceTaskStatusCompleted,
+			wantCompletedAt: true,
+		},
+		{
+			name:            "failed",
+			status:          InferenceTaskStatusFailed,
+			wantCompletedAt: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := db.UpdateInferenceTaskStatus(ctx, created.TaskID, tt.status)
+			if err != nil {
+				t.Fatalf("update inference task status: %v", err)
+			}
+
+			updated, err := db.GetInferenceTask(ctx, created.TaskID)
+			if err != nil {
+				t.Fatalf("get inference task: %v", err)
+			}
+
+			if updated.Status != tt.status {
+				t.Errorf("expected status %q, got %q", tt.status, updated.Status)
+			}
+
+			if tt.wantCompletedAt && updated.CompletedAt == nil {
+				t.Error("expected completed_at to be populated")
+			}
+
+			if !tt.wantCompletedAt && updated.CompletedAt != nil {
+				t.Error("expected completed_at to be nil")
+			}
+		})
+	}
+}
+
+func TestUpdateInferenceTaskStatusInvalid(t *testing.T) {
+	db := newInferenceTaskTestDB(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	err := db.UpdateInferenceTaskStatus(ctx, uuid.NewString(), "invalid")
+	if err == nil {
+		t.Fatal("expected error for invalid status")
+	}
 }

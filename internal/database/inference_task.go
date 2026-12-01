@@ -99,3 +99,36 @@ func (db *Database) GetInferenceTask(ctx context.Context, taskID string) (Infere
 
 	return task, nil
 }
+
+// UpdateInferenceTaskStatus updates an inference task's lifecycle status.
+func (db *Database) UpdateInferenceTaskStatus(ctx context.Context, taskID, status string) error {
+	switch status {
+	case InferenceTaskStatusPending,
+		InferenceTaskStatusSubmitted,
+		InferenceTaskStatusCompleted,
+		InferenceTaskStatusFailed:
+	default:
+		return fmt.Errorf("update inference task status: invalid status %q", status)
+	}
+
+	_, err := db.pool.Exec(ctx, `
+		UPDATE inference_tasks
+		SET
+			status = $2,
+			completed_at = CASE
+				WHEN $2 IN ($3, $4) THEN COALESCE(completed_at, NOW())
+				ELSE NULL
+			END
+		WHERE task_id = $1
+	`,
+		taskID,
+		status,
+		InferenceTaskStatusCompleted,
+		InferenceTaskStatusFailed,
+	)
+	if err != nil {
+		return fmt.Errorf("update inference task status: %w", err)
+	}
+
+	return nil
+}
