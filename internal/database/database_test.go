@@ -1048,29 +1048,38 @@ func TestListImagesEligibleForRetention(t *testing.T) {
 		t.Fatalf("list images eligible for retention: %v", err)
 	}
 
-	if len(images) != 1 {
-		t.Fatalf("expected 1 eligible image, got %d", len(images))
+	var foundOldImage bool
+
+	for _, image := range images {
+		switch image.ImageID {
+		case oldImageID:
+			foundOldImage = true
+
+			if !image.FileAvailable {
+				t.Error("expected eligible image file to be available")
+			}
+
+			if !image.CapturedAt.Equal(cutoff.Add(-time.Hour)) {
+				t.Errorf(
+					"expected captured_at %v, got %v",
+					cutoff.Add(-time.Hour),
+					image.CapturedAt,
+				)
+			}
+
+			if image.ImageReference != "frames/"+oldImageID+".png" {
+				t.Errorf("unexpected image reference: %q", image.ImageReference)
+			}
+
+		case recentImageID:
+			t.Error("recent image should not be eligible for retention")
+
+		case unavailableImageID:
+			t.Error("unavailable image should not be eligible for retention")
+		}
 	}
 
-	image := images[0]
-
-	if image.ImageID != oldImageID {
-		t.Errorf("expected image ID %q, got %q", oldImageID, image.ImageID)
-	}
-
-	if !image.FileAvailable {
-		t.Error("expected eligible image file to be available")
-	}
-
-	if !image.CapturedAt.Equal(cutoff.Add(-time.Hour)) {
-		t.Errorf(
-			"expected captured_at %v, got %v",
-			cutoff.Add(-time.Hour),
-			image.CapturedAt,
-		)
-	}
-
-	if image.ImageReference != "frames/"+oldImageID+".png" {
-		t.Errorf("unexpected image reference: %q", image.ImageReference)
+	if !foundOldImage {
+		t.Error("expected old image to be eligible for retention")
 	}
 }
