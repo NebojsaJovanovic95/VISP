@@ -110,6 +110,25 @@ func (s *Server) receiveFrameHandler(w http.ResponseWriter, r *http.Request) {
 		imageReference,
 	)
 
+	tasks, err := s.scheduleInferenceForCamera(r.Context(), metadata.CameraID)
+	if err != nil {
+		log.Printf(
+			"Inference scheduling encountered errors for camera %s after receiving image %s: %v",
+			metadata.CameraID,
+			imageID,
+			err,
+		)
+	}
+
+	if len(tasks) > 0 {
+		log.Printf(
+			"Created %d inference task(s) for camera %s after receiving image %s",
+			len(tasks),
+			metadata.CameraID,
+			imageID,
+		)
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 

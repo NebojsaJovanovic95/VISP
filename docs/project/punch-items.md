@@ -50,3 +50,32 @@ The framework should define how software testing, physical installation checks, 
 Document significant integration and functional verification activities within the relevant milestone. Do not introduce a formal completion documentation framework for the initial release.
 
 This is deferred work, not a blocker for the initial release.
+
+## Punch Item 3 - Inference Task Scheduling Index
+
+**Status:** Deferred
+
+**Description:**
+
+Review and optimize the database index supporting retrieval of the latest inference task for a CameraSubscription.
+
+**Considerations:**
+
+The index `idx_tasks_camera_subscription_created_at` was initially created with the following partial condition:
+
+```sql
+WHERE submitted_at IS NOT NULL
+```
+
+However, scheduling retrieves the latest inference task regardless of its lifecycle status, including pending tasks.
+
+Consequently, this partial index cannot fully support the latest-task lookup.
+
+**Current Decision:**
+
+- Scheduling queries correctly include tasks regardless of status.
+- The existing non-partial index on `camera_subscription_id` still supports the lookup.
+- The partial composite index is not required for correctness.
+- A non-partial composite index on `(camera_subscription_id, created_at DESC)` may provide better query performance.
+
+**Revisit:** During database performance review or before production deployment, using query-plan analysis to determine the appropriate index.

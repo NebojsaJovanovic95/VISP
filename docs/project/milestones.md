@@ -245,15 +245,39 @@ The Inference Engine implements a contract; it does not implement VISP. It must 
 
 ### 6D – Inference Scheduling
 
-- [ ] Implement the Server-side inference scheduling workflow.
-- [ ] Identify active CameraSubscriptions and their associated subscriptions.
-- [ ] Evaluate each CameraSubscription against its inference schedule.
-- [ ] Select the latest available image for each due CameraSubscription.
-- [ ] Enforce the subscription's maximum image age (`max_image_age`).
-- [ ] Avoid creating tasks when no eligible image is available.
-- [ ] Prevent duplicate tasks for the same image and CameraSubscription.
-- [ ] Allow the same image to be used by different CameraSubscriptions.
-- [ ] Add automated tests for scheduling, image eligibility, and duplicate prevention.
+- [x] Implement the Server-side inference scheduling workflow.
+- [x] Identify active CameraSubscriptions and their associated subscriptions.
+- [x] Evaluate each CameraSubscription against its inference schedule.
+- [x] Select the latest available image for each due CameraSubscription.
+- [x] Enforce the subscription's maximum image age (`max_image_age`).
+- [x] Avoid creating tasks when no eligible image is available.
+- [x] Prevent duplicate tasks for the same image and CameraSubscription.
+- [x] Allow the same image to be used by different CameraSubscriptions.
+- [x] Add automated tests for scheduling, image eligibility, and duplicate prevention.
+
+**Status: Complete — December 2, 2026**
+
+Implementation summary:
+
+- Scheduling is triggered by successful image reception and database persistence.
+- The Server retrieves active CameraSubscriptions for the camera, including Subscription and Model configuration and the latest inference task creation time.
+- The latest available image is retrieved once per camera.
+- Interval schedules use the creation time of the latest inference task, regardless of its lifecycle status.
+- An assignment without previous task history is immediately due.
+- A NULL `max_image_age` means no image age restriction.
+- Eligible assignments produce pending inference tasks with immutable Subscription and Model snapshots.
+- The database unique constraint on `(image_id, camera_subscription_id)` prevents duplicate tasks.
+- Scheduling is evaluated independently for each assignment.
+
+Tests completed:
+
+- Schedule evaluation and interval boundary unit tests.
+- Maximum image age unit tests, including NULL.
+- PostgreSQL scheduling integration tests.
+- Frame reception integration test verifying image storage, task creation, and configuration snapshots.
+- Full project test suite: `go test ./...`.
+
+RabbitMQ job publishing is intentionally outside this milestone and is addressed in 6E. [x] Add automated tests for scheduling, image eligibility, and duplicate prevention.
 
 ### 6E – Inference Job Dispatch
 

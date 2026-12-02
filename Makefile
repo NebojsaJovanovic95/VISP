@@ -1,8 +1,11 @@
-.PHONY: build test coverage fmt vet run-server run-acquisition \
+.PHONY: build test coverage fmt vet load-env run-server run-acquisition \
 	run-s3 run-rabbitmq stop-rabbitmq \
 	check-rabbitmq check-storage check-dependencies \
 	migrate-up migrate-down \
 	test-storage-integration
+
+load-env:
+	@set -a; . ./.env; set +a; \
 
 build:
 	mkdir -p bin

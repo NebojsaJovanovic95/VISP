@@ -90,19 +90,121 @@ func TestReceiveFrameHandler(t *testing.T) {
 		t.Fatalf("insert test camera: %v", err)
 	}
 
-	defer func() {
-		_, err := testPool.Exec(ctx,
-			`DELETE FROM images WHERE camera_id = $1`,
-			cameraID,
+	var modelID string
+
+	err = testPool.QueryRow(ctx, `
+		INSERT INTO models (
+			model_name,
+			model_reference,
+			model_type,
+			version,
+			status
 		)
+		VALUES ($1, $2, $3, $4, $5)
+		RETURNING model_id::text
+	`,
+		"Frame Handler Test Model",
+		"test-model-reference",
+		"object-detection",
+		"1.0.0",
+		"active",
+	).Scan(&modelID)
+	if err != nil {
+		t.Fatalf("insert test model: %v", err)
+	}
+
+	var subscriptionID string
+
+	err = testPool.QueryRow(ctx, `
+		INSERT INTO subscriptions (
+			subscription_name,
+			model_id,
+			inference_schedule,
+			saving_policy,
+			status,
+			max_image_age
+		)
+		VALUES (
+			$1,
+			$2,
+			'{"type":"interval","interval":"30s"}'::jsonb,
+			'{"save_images":true}'::jsonb,
+			'active',
+			NULL
+		)
+		RETURNING subscription_id::text
+	`,
+		"Frame Handler Test Subscription",
+		modelID,
+	).Scan(&subscriptionID)
+	if err != nil {
+		t.Fatalf("insert test subscription: %v", err)
+	}
+
+	var cameraSubscriptionID string
+
+	err = testPool.QueryRow(ctx, `
+		INSERT INTO camera_subscriptions (
+			camera_id,
+			subscription_id,
+			status
+		)
+		VALUES ($1, $2, 'active')
+		RETURNING camera_subscription_id::text
+	`,
+		cameraID,
+		subscriptionID,
+	).Scan(&cameraSubscriptionID)
+	if err != nil {
+		t.Fatalf("insert test camera subscription: %v", err)
+	}
+
+	defer func() {
+		// Inference tasks reference both images and CameraSubscriptions.
+		_, err := testPool.Exec(ctx, `
+			DELETE FROM inference_tasks
+			WHERE camera_subscription_id = $1
+		`, cameraSubscriptionID)
+		if err != nil {
+			t.Errorf("delete test inference tasks: %v", err)
+		}
+
+		_, err = testPool.Exec(ctx, `
+			DELETE FROM images
+			WHERE camera_id = $1
+		`, cameraID)
 		if err != nil {
 			t.Errorf("delete test images: %v", err)
 		}
 
-		_, err = testPool.Exec(ctx,
-			`DELETE FROM cameras WHERE camera_id = $1`,
-			cameraID,
-		)
+		_, err = testPool.Exec(ctx, `
+			DELETE FROM camera_subscriptions
+			WHERE camera_subscription_id = $1
+		`, cameraSubscriptionID)
+		if err != nil {
+			t.Errorf("delete test camera subscription: %v", err)
+		}
+
+		_, err = testPool.Exec(ctx, `
+			DELETE FROM subscriptions
+			WHERE subscription_id = $1
+		`, subscriptionID)
+		if err != nil {
+			t.Errorf("delete test subscription: %v", err)
+		}
+
+		_, err = testPool.Exec(ctx, `
+			DELETE FROM models
+			WHERE model_id = $1
+		`, modelID)
+		if err != nil {
+			t.Errorf("delete test model: %v", err)
+		}
+
+		_, err = testPool.Exec(ctx, `
+			DELETE FROM cameras
+			WHERE camera_id = $1
+		`, cameraID)
 		if err != nil {
 			t.Errorf("delete test camera: %v", err)
 		}
@@ -307,6 +409,160 @@ func TestReceiveFrameHandler(t *testing.T) {
 
 	if !gotFileAvailable {
 		t.Error("expected image file to be available after upload")
+	}
+
+	// Verify that frame reception created an inference task.
+	var taskCount int
+
+	err = testPool.QueryRow(ctx, `
+		SELECT COUNT(*)
+		FROM inference_tasks
+		WHERE camera_subscription_id = $1
+	`, cameraSubscriptionID).Scan(&taskCount)
+	if err != nil {
+		t.Fatalf("count inference tasks: %v", err)
+	}
+
+	if taskCount != 1 {
+		t.Fatalf("expected 1 inference task, got %d", taskCount)
+	}
+
+	var (
+		taskID               string
+		taskImageID          string
+		taskModelID          string
+		taskStatus           string
+		subscriptionSnapshot []byte
+		modelSnapshot        []byte
+	)
+
+	err = testPool.QueryRow(ctx, `
+		SELECT
+			task_id::text,
+			image_id::text,
+			model_id::text,
+			status,
+			subscription_snapshot,
+			model_snapshot
+		FROM inference_tasks
+		WHERE camera_subscription_id = $1
+	`, cameraSubscriptionID).Scan(
+		&taskID,
+		&taskImageID,
+		&taskModelID,
+		&taskStatus,
+		&subscriptionSnapshot,
+		&modelSnapshot,
+	)
+	if err != nil {
+		t.Fatalf("query created inference task: %v", err)
+	}
+
+	if taskID == "" {
+		t.Error("expected generated task ID")
+	}
+
+	if taskImageID != response.ImageID {
+		t.Errorf("expected task image ID %q, got %q", response.ImageID, taskImageID)
+	}
+
+	if taskModelID != modelID {
+		t.Errorf("expected task model ID %q, got %q", modelID, taskModelID)
+	}
+
+	if taskStatus != database.InferenceTaskStatusPending {
+		t.Errorf(
+			"expected task status %q, got %q",
+			database.InferenceTaskStatusPending,
+			taskStatus,
+		)
+	}
+
+	var gotSubscriptionSnapshot struct {
+		SubscriptionID    string `json:"subscription_id"`
+		SubscriptionName  string `json:"subscription_name"`
+		InferenceSchedule struct {
+			Type     string `json:"type"`
+			Interval string `json:"interval"`
+		} `json:"inference_schedule"`
+		MaxImageAge *string `json:"max_image_age"`
+	}
+
+	if err := json.Unmarshal(subscriptionSnapshot, &gotSubscriptionSnapshot); err != nil {
+		t.Fatalf("decode subscription snapshot: %v", err)
+	}
+
+	if gotSubscriptionSnapshot.SubscriptionID != subscriptionID {
+		t.Errorf(
+			"expected subscription snapshot ID %q, got %q",
+			subscriptionID,
+			gotSubscriptionSnapshot.SubscriptionID,
+		)
+	}
+
+	if gotSubscriptionSnapshot.SubscriptionName != "Frame Handler Test Subscription" {
+		t.Errorf(
+			"unexpected subscription snapshot name: %q",
+			gotSubscriptionSnapshot.SubscriptionName,
+		)
+	}
+
+	if gotSubscriptionSnapshot.InferenceSchedule.Type != "interval" {
+		t.Errorf(
+			"expected schedule type %q, got %q",
+			"interval",
+			gotSubscriptionSnapshot.InferenceSchedule.Type,
+		)
+	}
+
+	if gotSubscriptionSnapshot.InferenceSchedule.Interval != "30s" {
+		t.Errorf(
+			"expected schedule interval %q, got %q",
+			"30s",
+			gotSubscriptionSnapshot.InferenceSchedule.Interval,
+		)
+	}
+
+	if gotSubscriptionSnapshot.MaxImageAge != nil {
+		t.Errorf(
+			"expected nil max image age in snapshot, got %v",
+			*gotSubscriptionSnapshot.MaxImageAge,
+		)
+	}
+
+	var gotModelSnapshot struct {
+		ModelID        string `json:"model_id"`
+		ModelName      string `json:"model_name"`
+		ModelReference string `json:"model_reference"`
+		ModelType      string `json:"model_type"`
+		Version        string `json:"version"`
+	}
+
+	if err := json.Unmarshal(modelSnapshot, &gotModelSnapshot); err != nil {
+		t.Fatalf("decode model snapshot: %v", err)
+	}
+
+	if gotModelSnapshot.ModelID != modelID {
+		t.Errorf(
+			"expected model snapshot ID %q, got %q",
+			modelID,
+			gotModelSnapshot.ModelID,
+		)
+	}
+
+	if gotModelSnapshot.ModelReference != "test-model-reference" {
+		t.Errorf(
+			"unexpected model reference in snapshot: %q",
+			gotModelSnapshot.ModelReference,
+		)
+	}
+
+	if gotModelSnapshot.Version != "1.0.0" {
+		t.Errorf(
+			"expected model version %q, got %q",
+			"1.0.0",
+			gotModelSnapshot.Version,
+		)
 	}
 
 	// Verify that the image can be retrieved.
