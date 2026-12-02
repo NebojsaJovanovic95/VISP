@@ -5,12 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 )
 
-const inferenceJobExchange = "visp.inference.jobs"
+const (
+	inferenceJobExchange    = "visp.inference.jobs"
+	inferenceJobQueuePrefix = "visp.inference.jobs."
+)
 
 // InferenceJobPublisher publishes inference jobs to RabbitMQ.
 type InferenceJobPublisher struct {
@@ -162,4 +166,55 @@ func (p *InferenceJobPublisher) Publish(ctx context.Context, job InferenceJob) e
 			closeErr,
 		)
 	}
+}
+
+// inferenceJobQueueName returns the queue name associated with a model.
+func inferenceJobQueueName(modelID string) string {
+	return inferenceJobQueuePrefix + modelID
+}
+
+// DeclareModelQueue declares and binds a durable inference job queue
+// for the specified model.
+func (p *InferenceJobPublisher) DeclareModelQueue(modelID string) error {
+	if p == nil {
+		return fmt.Errorf("declare model queue: publisher is unavailable")
+	}
+
+	modelID = strings.TrimSpace(modelID)
+	if modelID == "" {
+		return fmt.Errorf("declare model queue: model ID is required")
+	}
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if p.channel == nil || p.channel.IsClosed() {
+		_ = p.closeLocked()
+		return fmt.Errorf("declare model queue: publisher is unavailable")
+	}
+
+	queue, err := p.channel.QueueDeclare(
+		inferenceJobQueueName(modelID),
+		true,  // durable
+		false, // auto-delete
+		false, // exclusive
+		false, // no-wait
+		nil,
+	)
+	if err != nil {
+		return fmt.Errorf("declare inference job queue for model %s: %w", modelID, err)
+	}
+
+	err = p.channel.QueueBind(
+		queue.Name,
+		modelID,
+		inferenceJobExchange,
+		false, // no-wait
+		nil,
+	)
+	if err != nil {
+		return fmt.Errorf("bind inference job queue for model %s: %w", modelID, err)
+	}
+
+	return nil
 }

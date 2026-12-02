@@ -65,32 +65,33 @@ func TestInferenceJobPublisherIntegration(t *testing.T) {
 	modelID := uuid.NewString()
 	taskID := uuid.NewString()
 
-	queue, err := channel.QueueDeclare(
-		"",
-		false, // durable
-		true,  // auto-delete
-		true,  // exclusive
-		false, // no-wait
-		nil,
-	)
-	if err != nil {
-		t.Fatalf("declare temporary queue: %v", err)
+	// The publisher owns model-specific queue declaration and binding.
+	if err := publisher.DeclareModelQueue(modelID); err != nil {
+		t.Fatalf("declare model queue: %v", err)
 	}
 
-	err = channel.QueueBind(
-		queue.Name,
-		modelID,
-		inferenceJobExchange,
-		false,
-		nil,
-	)
-	if err != nil {
-		t.Fatalf("bind temporary queue: %v", err)
+	// Verify that declaring an existing queue and binding is idempotent.
+	if err := publisher.DeclareModelQueue(modelID); err != nil {
+		t.Fatalf("declare model queue a second time: %v", err)
 	}
+
+	queueName := inferenceJobQueueName(modelID)
+
+	// Remove the durable test queue after the integration test.
+	defer func() {
+		if _, err := channel.QueueDelete(
+			queueName,
+			false, // if-unused
+			false, // if-empty
+			false, // no-wait
+		); err != nil {
+			t.Errorf("delete test queue: %v", err)
+		}
+	}()
 
 	deliveries, err := channel.ConsumeWithContext(
 		ctx,
-		queue.Name,
+		queueName,
 		"",
 		true,  // auto-acknowledge
 		false, // exclusive
@@ -137,19 +138,34 @@ func TestInferenceJobPublisherIntegration(t *testing.T) {
 		}
 
 		if delivery.RoutingKey != modelID {
-			t.Errorf("expected routing key %q, got %q", modelID, delivery.RoutingKey)
+			t.Errorf(
+				"expected routing key %q, got %q",
+				modelID,
+				delivery.RoutingKey,
+			)
 		}
 
 		if delivery.CorrelationId != taskID {
-			t.Errorf("expected correlation ID %q, got %q", taskID, delivery.CorrelationId)
+			t.Errorf(
+				"expected correlation ID %q, got %q",
+				taskID,
+				delivery.CorrelationId,
+			)
 		}
 
 		if delivery.ContentType != "application/json" {
-			t.Errorf("expected content type %q, got %q", "application/json", delivery.ContentType)
+			t.Errorf(
+				"expected content type %q, got %q",
+				"application/json",
+				delivery.ContentType,
+			)
 		}
 
 		if delivery.DeliveryMode != 2 {
-			t.Errorf("expected persistent delivery mode 2, got %d", delivery.DeliveryMode)
+			t.Errorf(
+				"expected persistent delivery mode 2, got %d",
+				delivery.DeliveryMode,
+			)
 		}
 
 	case <-ctx.Done():
