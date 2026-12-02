@@ -108,6 +108,7 @@ func TestInferenceJobPublisherIntegration(t *testing.T) {
 		ImageReference: "frames/integration-test.png",
 	}
 
+	// Publish returns only after RabbitMQ acknowledges the message.
 	if err := publisher.Publish(ctx, job); err != nil {
 		t.Fatalf("publish inference job: %v", err)
 	}
@@ -153,5 +154,19 @@ func TestInferenceJobPublisherIntegration(t *testing.T) {
 
 	case <-ctx.Done():
 		t.Fatalf("timed out waiting for published inference job: %v", ctx.Err())
+	}
+}
+
+func TestInferenceJobPublisherPublishUnavailable(t *testing.T) {
+	publisher := &InferenceJobPublisher{}
+
+	err := publisher.Publish(context.Background(), InferenceJob{
+		TaskID:         uuid.NewString(),
+		ModelID:        uuid.NewString(),
+		ImageReference: "frames/test.png",
+	})
+
+	if err == nil {
+		t.Fatal("expected error when publisher channel is unavailable")
 	}
 }
