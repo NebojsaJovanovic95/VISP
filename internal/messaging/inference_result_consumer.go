@@ -172,3 +172,12 @@ func (d *InferenceResultDelivery) Reject(requeue bool) error {
 
 	return nil
 }
+
+// CorrelationID returns the AMQP correlation ID of the delivery.
+func (d *InferenceResultDelivery) CorrelationID() string {
+	if d == nil {
+		return ""
+	}
+
+	return d.delivery.CorrelationId
+}

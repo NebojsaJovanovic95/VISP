@@ -25,6 +25,7 @@ type Server struct {
 	imageRetentionPeriod        time.Duration
 	imageRetentionCheckInterval time.Duration
 	inferenceJobPublisher       *messaging.InferenceJobPublisher
+	inferenceResultConsumer     *messaging.InferenceResultConsumer
 }
 
 // New creates a Server with its required dependencies.
@@ -78,6 +79,22 @@ func Run() error {
 	defer func() {
 		if err := server.inferenceJobPublisher.Close(); err != nil {
 			fmt.Printf("close inference job publisher: %v\n", err)
+		}
+	}()
+
+	if err := server.initializeInferenceResultConsumer(); err != nil {
+		return fmt.Errorf("initialize inference result consumer: %w", err)
+	}
+
+	defer func() {
+		if err := server.inferenceResultConsumer.Close(); err != nil {
+			fmt.Printf("close inference result consumer: %v\n", err)
+		}
+	}()
+
+	go func() {
+		if err := server.runInferenceResultConsumer(ctx); err != nil {
+			fmt.Printf("Inference result consumer: %v\n", err)
 		}
 	}()
 
