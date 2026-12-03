@@ -277,18 +277,56 @@ Tests completed:
 - Frame reception integration test verifying image storage, task creation, and configuration snapshots.
 - Full project test suite: `go test ./...`.
 
-RabbitMQ job publishing is intentionally outside this milestone and is addressed in 6E. [x] Add automated tests for scheduling, image eligibility, and duplicate prevention.
+RabbitMQ job publishing is intentionally outside this milestone and is addressed in 6E.
 
 ### 6E – Inference Job Dispatch
 
-- [ ] Connect the scheduling workflow to the messaging system.
-- [ ] Create inference jobs from eligible inference tasks.
-- [ ] Include the task identifier, model reference, image reference, and required metadata in each job.
-- [ ] Publish inference jobs to RabbitMQ.
-- [ ] Track task dispatch state.
-- [ ] Handle publishing failures without losing inference tasks.
-- [ ] Ensure pending tasks can be identified for subsequent dispatch.
-- [ ] Add automated tests for job creation, publishing, and dispatch failure scenarios.
+- [x] Connect the scheduling workflow to the messaging system.
+- [x] Create inference jobs from eligible inference tasks.
+- [x] Include the task identifier, model identifier (`model_id`), image reference, and required metadata in each job.
+- [x] Publish inference jobs to RabbitMQ.
+- [x] Track task dispatch state.
+- [x] Handle publishing failures without losing inference tasks.
+- [x] Ensure pending tasks can be identified for subsequent dispatch.
+- [x] Add automated tests for job creation, publishing, and dispatch failure scenarios.
+
+**Status: Complete — December 2, 2026**
+
+**Implementation Notes:**
+
+- The image-reception workflow invokes inference scheduling and passes newly created tasks directly to the dispatch operation.
+- The Server retrieves image references from PostgreSQL using the task's image ID. Image references are cached within each dispatch operation when multiple tasks share an image.
+- Inference jobs contain the task ID, model ID, and image reference.
+- Jobs are published to the durable direct exchange `visp.inference.jobs`, using the model ID as the routing key.
+- The task ID is included as the RabbitMQ correlation ID.
+- Messages use persistent delivery mode and JSON content type.
+- RabbitMQ publisher confirmations are enabled. The dispatch operation waits for confirmation before updating the task to `submitted`.
+- Successfully published tasks have their status updated to `submitted`, with `submitted_at` recorded.
+- Tasks are persisted in PostgreSQL with `pending` status before dispatch. Publishing failures do not remove or lose these task records.
+- Pending tasks remain identifiable through their persisted status and the existing status/creation-time database index.
+- Dispatch processes tasks sequentially. A failure stops the current dispatch operation; tasks already submitted remain submitted, while subsequent tasks remain pending.
+- Scheduling and dispatch errors are logged without rejecting an image that has already been successfully persisted.
+
+**Initial Queue Configuration:**
+
+- The VISP Server owns initialization of model-specific inference job queues.
+- The initial implementation declares a durable queue for a temporary, fixed Model ID.
+- Queue naming follows `visp.inference.jobs.<model_id>`.
+- Queue binding uses the Model ID as its routing key.
+- Database-backed model discovery is deferred until Model management is implemented.
+
+**Verification:**
+
+- RabbitMQ publisher confirmation integration tests.
+- Model-specific queue declaration and binding tests.
+- Server dispatch initialization integration tests.
+- Successful dispatch of multiple tasks referencing the same image.
+- Verification of published job payloads and task lifecycle updates.
+- Tests for empty task lists, unavailable publishers, and unavailable images.
+- Frame-reception integration test covering scheduling, dispatch, RabbitMQ delivery, and task submission.
+- Full project test suite: `go test ./...` passed.
+
+Retry, recovery, and handling of uncertain publication outcomes are addressed in Milestone 6G.
 
 ### 6F – Inference Result Reception and Persistence
 

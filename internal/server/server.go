@@ -24,6 +24,7 @@ type Server struct {
 	rabbitMQ                    *messaging.RabbitMQ
 	imageRetentionPeriod        time.Duration
 	imageRetentionCheckInterval time.Duration
+	inferenceJobPublisher       *messaging.InferenceJobPublisher
 }
 
 // New creates a Server with its required dependencies.
@@ -69,6 +70,16 @@ func Run() error {
 	defer rabbitMQ.Close()
 
 	server := New(db, storage, rabbitMQ, cfg.ImageRetentionPeriod, cfg.ImageRetentionCheckInterval)
+
+	if err := server.initializeInferenceJobDispatch(); err != nil {
+		return fmt.Errorf("initialize inference job dispatch: %w", err)
+	}
+
+	defer func() {
+		if err := server.inferenceJobPublisher.Close(); err != nil {
+			fmt.Printf("close inference job publisher: %v\n", err)
+		}
+	}()
 
 	go server.RunImageRetentionScheduler(ctx)
 

@@ -559,10 +559,12 @@ func createSchedulerTestTask(
 	assignment schedulerTestAssignment,
 	imageID string,
 	createdAt time.Time,
-) {
+) string {
 	t.Helper()
 
-	_, err := pool.Exec(ctx, `
+	var taskID string
+
+	err := pool.QueryRow(ctx, `
 		INSERT INTO inference_tasks (
 			image_id,
 			camera_subscription_id,
@@ -573,13 +575,16 @@ func createSchedulerTestTask(
 			created_at
 		)
 		VALUES ($1, $2, $3, '{}'::jsonb, '{}'::jsonb, 'pending', $4)
+		RETURNING task_id::text
 	`,
 		imageID,
 		assignment.CameraSubscriptionID,
 		assignment.ModelID,
 		createdAt,
-	)
+	).Scan(&taskID)
 	if err != nil {
 		t.Fatalf("create scheduler test inference task: %v", err)
 	}
+
+	return taskID
 }

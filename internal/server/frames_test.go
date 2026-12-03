@@ -20,9 +20,11 @@ import (
 
 	"github.com/NebojsaJovanovic95/VISP/internal/config"
 	"github.com/NebojsaJovanovic95/VISP/internal/database"
+	"github.com/NebojsaJovanovic95/VISP/internal/messaging"
 	"github.com/NebojsaJovanovic95/VISP/internal/storage"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	amqp "github.com/rabbitmq/amqp091-go"
 )
 
 func TestReceiveFrameHandler(t *testing.T) {
@@ -285,14 +287,59 @@ func TestReceiveFrameHandler(t *testing.T) {
 		t.Fatalf("initialize storage: %v", err)
 	}
 
-	server := New(
-		db,
-		objectStorage,
-		nil,
-		cfg.ImageRetentionPeriod,
-		cfg.ImageRetentionCheckInterval,
-	)
+	server := New(db, objectStorage, nil, cfg.ImageRetentionPeriod, cfg.ImageRetentionCheckInterval)
 
+	var deliveries <-chan amqp.Delivery
+
+	if os.Getenv("VISP_RABBITMQ_INTEGRATION_TEST") == "1" {
+		rabbitMQ, err := messaging.NewRabbitMQ(cfg.RabbitMQ.URL)
+		if err != nil {
+			t.Fatalf("connect to RabbitMQ: %v", err)
+		}
+		defer rabbitMQ.Close()
+
+		publisher, err := messaging.NewInferenceJobPublisher(rabbitMQ)
+		if err != nil {
+			t.Fatalf("initialize inference job publisher: %v", err)
+		}
+		defer publisher.Close()
+
+		if err := publisher.DeclareModelQueue(modelID); err != nil {
+			t.Fatalf("declare model queue: %v", err)
+		}
+
+		server.inferenceJobPublisher = publisher
+
+		verificationConnection, err := amqp.Dial(cfg.RabbitMQ.URL)
+		if err != nil {
+			t.Fatalf("connect verification client to RabbitMQ: %v", err)
+		}
+		defer verificationConnection.Close()
+
+		channel, err := verificationConnection.Channel()
+		if err != nil {
+			t.Fatalf("open verification channel: %v", err)
+		}
+		defer channel.Close()
+
+		queueName := "visp.inference.jobs." + modelID
+		consumerTag := "frame-handler-test-" + uuid.NewString()
+
+		deliveries, err = channel.ConsumeWithContext(ctx, queueName, consumerTag, true, false, false, false, nil)
+		if err != nil {
+			t.Fatalf("register test consumer: %v", err)
+		}
+
+		defer func() {
+			if err := channel.Cancel(consumerTag, false); err != nil {
+				t.Errorf("cancel test consumer: %v", err)
+			}
+
+			if _, err := channel.QueueDelete(queueName, false, false, false); err != nil {
+				t.Errorf("delete test queue: %v", err)
+			}
+		}()
+	}
 	// Construct the frame submission request.
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
@@ -470,12 +517,13 @@ func TestReceiveFrameHandler(t *testing.T) {
 		t.Errorf("expected task model ID %q, got %q", modelID, taskModelID)
 	}
 
-	if taskStatus != database.InferenceTaskStatusPending {
-		t.Errorf(
-			"expected task status %q, got %q",
-			database.InferenceTaskStatusPending,
-			taskStatus,
-		)
+	expectedTaskStatus := database.InferenceTaskStatusPending
+	if deliveries != nil {
+		expectedTaskStatus = database.InferenceTaskStatusSubmitted
+	}
+
+	if taskStatus != expectedTaskStatus {
+		t.Errorf("expected task status %q, got %q", expectedTaskStatus, taskStatus)
 	}
 
 	var gotSubscriptionSnapshot struct {
@@ -493,41 +541,23 @@ func TestReceiveFrameHandler(t *testing.T) {
 	}
 
 	if gotSubscriptionSnapshot.SubscriptionID != subscriptionID {
-		t.Errorf(
-			"expected subscription snapshot ID %q, got %q",
-			subscriptionID,
-			gotSubscriptionSnapshot.SubscriptionID,
-		)
+		t.Errorf("expected subscription snapshot ID %q, got %q", subscriptionID, gotSubscriptionSnapshot.SubscriptionID)
 	}
 
 	if gotSubscriptionSnapshot.SubscriptionName != "Frame Handler Test Subscription" {
-		t.Errorf(
-			"unexpected subscription snapshot name: %q",
-			gotSubscriptionSnapshot.SubscriptionName,
-		)
+		t.Errorf("unexpected subscription snapshot name: %q", gotSubscriptionSnapshot.SubscriptionName)
 	}
 
 	if gotSubscriptionSnapshot.InferenceSchedule.Type != "interval" {
-		t.Errorf(
-			"expected schedule type %q, got %q",
-			"interval",
-			gotSubscriptionSnapshot.InferenceSchedule.Type,
-		)
+		t.Errorf("expected schedule type %q, got %q", "interval", gotSubscriptionSnapshot.InferenceSchedule.Type)
 	}
 
 	if gotSubscriptionSnapshot.InferenceSchedule.Interval != "30s" {
-		t.Errorf(
-			"expected schedule interval %q, got %q",
-			"30s",
-			gotSubscriptionSnapshot.InferenceSchedule.Interval,
-		)
+		t.Errorf("expected schedule interval %q, got %q", "30s", gotSubscriptionSnapshot.InferenceSchedule.Interval)
 	}
 
 	if gotSubscriptionSnapshot.MaxImageAge != nil {
-		t.Errorf(
-			"expected nil max image age in snapshot, got %v",
-			*gotSubscriptionSnapshot.MaxImageAge,
-		)
+		t.Errorf("expected nil max image age in snapshot, got %v", *gotSubscriptionSnapshot.MaxImageAge)
 	}
 
 	var gotModelSnapshot struct {
@@ -543,41 +573,64 @@ func TestReceiveFrameHandler(t *testing.T) {
 	}
 
 	if gotModelSnapshot.ModelID != modelID {
-		t.Errorf(
-			"expected model snapshot ID %q, got %q",
-			modelID,
-			gotModelSnapshot.ModelID,
-		)
+		t.Errorf("expected model snapshot ID %q, got %q", modelID, gotModelSnapshot.ModelID)
 	}
 
 	if gotModelSnapshot.ModelReference != "test-model-reference" {
-		t.Errorf(
-			"unexpected model reference in snapshot: %q",
-			gotModelSnapshot.ModelReference,
-		)
+		t.Errorf("unexpected model reference in snapshot: %q", gotModelSnapshot.ModelReference)
 	}
 
 	if gotModelSnapshot.Version != "1.0.0" {
-		t.Errorf(
-			"expected model version %q, got %q",
-			"1.0.0",
-			gotModelSnapshot.Version,
-		)
+		t.Errorf("expected model version %q, got %q", "1.0.0", gotModelSnapshot.Version)
+	}
+
+	if deliveries != nil {
+		select {
+		case delivery, ok := <-deliveries:
+			if !ok {
+				t.Fatal("inference job delivery channel closed unexpectedly")
+			}
+
+			var got messaging.InferenceJob
+			if err := json.Unmarshal(delivery.Body, &got); err != nil {
+				t.Fatalf("decode inference job: %v", err)
+			}
+
+			expectedJob := messaging.InferenceJob{
+				TaskID:         taskID,
+				ModelID:        modelID,
+				ImageReference: expectedKey,
+			}
+
+			if got != expectedJob {
+				t.Errorf("unexpected inference job: got %+v, want %+v", got, expectedJob)
+			}
+
+			if delivery.Exchange != "visp.inference.jobs" {
+				t.Errorf("unexpected exchange: %q", delivery.Exchange)
+			}
+
+			if delivery.RoutingKey != modelID {
+				t.Errorf("expected routing key %q, got %q", modelID, delivery.RoutingKey)
+			}
+
+			if delivery.CorrelationId != taskID {
+				t.Errorf("expected correlation ID %q, got %q", taskID, delivery.CorrelationId)
+			}
+
+		case <-ctx.Done():
+			t.Fatalf("timed out waiting for inference job: %v", ctx.Err())
+		}
 	}
 
 	// Verify that the image can be retrieved.
-	imageReq := httptest.NewRequest(
-		http.MethodGet,
-		"/api/images/"+response.ImageID,
-		nil,
-	)
+	imageReq := httptest.NewRequest(http.MethodGet, "/api/images/"+response.ImageID, nil)
 
 	imageRec := httptest.NewRecorder()
 	server.Router().ServeHTTP(imageRec, imageReq)
 
 	if imageRec.Code != http.StatusOK {
-		t.Fatalf("expected status %d when retrieving image, got %d: %s",
-			http.StatusOK, imageRec.Code, imageRec.Body.String())
+		t.Fatalf("expected status %d when retrieving image, got %d: %s", http.StatusOK, imageRec.Code, imageRec.Body.String())
 	}
 
 	if got := imageRec.Header().Get("Content-Type"); got != "image/png" {
