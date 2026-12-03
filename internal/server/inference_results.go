@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/NebojsaJovanovic95/VISP/internal/database"
@@ -68,7 +69,16 @@ func (s *Server) runInferenceResultConsumer(ctx context.Context) error {
 				continue
 			}
 
-			fmt.Printf("Inference result received: task_id=%s\n", delivery.Result.TaskID)
+			err := s.persistInferenceResult(ctx, delivery.Result)
+			if errors.Is(err, database.ErrInferenceResultAlreadyExists) {
+				fmt.Printf("Duplicate inference result: task_id=%s\n", delivery.Result.TaskID)
+			} else if err != nil {
+				return fmt.Errorf("process inference result for task %s: %w", delivery.Result.TaskID, err)
+			}
+
+			if err := delivery.Ack(); err != nil {
+				return fmt.Errorf("ack inference result for task %s: %w", delivery.Result.TaskID, err)
+			}
 		}
 	}
 }
@@ -83,20 +93,13 @@ func validateInferenceResult(result messaging.InferenceResult, correlationID str
 	}
 
 	if result.TaskID != correlationID {
-		return fmt.Errorf(
-			"inference result task_id %q does not match AMQP correlation ID %q",
-			result.TaskID,
-			correlationID,
-		)
+		return fmt.Errorf("inference result task_id %q does not match AMQP correlation ID %q", result.TaskID, correlationID)
 	}
 
 	return nil
 }
 
-func (s *Server) persistInferenceResult(
-	ctx context.Context,
-	result messaging.InferenceResult,
-) error {
+func (s *Server) persistInferenceResult(ctx context.Context, result messaging.InferenceResult) error {
 	if result.Status != "completed" {
 		return fmt.Errorf("persist inference result: unsupported result status %q", result.Status)
 	}

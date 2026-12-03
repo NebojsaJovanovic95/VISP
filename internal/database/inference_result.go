@@ -2,11 +2,15 @@ package database
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
+
+var ErrInferenceResultAlreadyExists = errors.New("inference result already exists")
 
 type InferenceResult struct {
 	ResultID           string
@@ -49,12 +53,7 @@ func (db *Database) CreateInferenceResult(ctx context.Context, result InferenceR
 }
 
 // CreateInferenceResultAndCompleteTask persists an inference result and completes its task atomically.
-func (db *Database) CreateInferenceResultAndCompleteTask(
-	ctx context.Context,
-	result InferenceResult,
-	detections []Detection,
-	retryCount int,
-) (InferenceResult, error) {
+func (db *Database) CreateInferenceResultAndCompleteTask(ctx context.Context, result InferenceResult, detections []Detection, retryCount int) (InferenceResult, error) {
 	if retryCount < 0 {
 		return InferenceResult{}, fmt.Errorf("complete inference task: retry count cannot be negative")
 	}
@@ -96,12 +95,7 @@ func (db *Database) CreateInferenceResultAndCompleteTask(
 	return result, nil
 }
 
-func createInferenceResult(
-	ctx context.Context,
-	tx pgx.Tx,
-	result *InferenceResult,
-	detections []Detection,
-) error {
+func createInferenceResult(ctx context.Context, tx pgx.Tx, result *InferenceResult, detections []Detection) error {
 	result.DetectionCount = len(detections)
 
 	err := tx.QueryRow(ctx, `
@@ -126,6 +120,11 @@ func createInferenceResult(
 		result.ResultMetadata,
 	).Scan(&result.ResultID)
 	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "inference_results_task_id_key" {
+			return fmt.Errorf("%w: task %s", ErrInferenceResultAlreadyExists, result.TaskID)
+		}
+
 		return fmt.Errorf("create inference result: %w", err)
 	}
 

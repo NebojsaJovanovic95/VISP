@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 )
@@ -60,16 +61,12 @@ func TestCreateInferenceResult(t *testing.T) {
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cleanupCancel()
 
-		_, err := db.pool.Exec(cleanupCtx, `
-			DELETE FROM detections WHERE result_id = $1
-		`, created.ResultID)
+		_, err := db.pool.Exec(cleanupCtx, ` DELETE FROM detections WHERE result_id = $1 `, created.ResultID)
 		if err != nil {
 			t.Errorf("delete detections: %v", err)
 		}
 
-		_, err = db.pool.Exec(cleanupCtx, `
-			DELETE FROM inference_results WHERE result_id = $1
-		`, created.ResultID)
+		_, err = db.pool.Exec(cleanupCtx, ` DELETE FROM inference_results WHERE result_id = $1 `, created.ResultID)
 		if err != nil {
 			t.Errorf("delete inference result: %v", err)
 		}
@@ -123,11 +120,7 @@ func TestCreateInferenceResult(t *testing.T) {
 
 	var persistedDetectionCount int
 
-	err = db.pool.QueryRow(ctx, `
-		SELECT COUNT(*)
-		FROM detections
-		WHERE result_id = $1
-	`, created.ResultID).Scan(&persistedDetectionCount)
+	err = db.pool.QueryRow(ctx, ` SELECT COUNT(*) FROM detections WHERE result_id = $1 `, created.ResultID).Scan(&persistedDetectionCount)
 	if err != nil {
 		t.Fatalf("count persisted detections: %v", err)
 	}
@@ -169,9 +162,7 @@ func TestCreateInferenceResultWithoutDetections(t *testing.T) {
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cleanupCancel()
 
-		_, err := db.pool.Exec(cleanupCtx, `
-			DELETE FROM inference_results WHERE result_id = $1
-		`, created.ResultID)
+		_, err := db.pool.Exec(cleanupCtx, ` DELETE FROM inference_results WHERE result_id = $1 `, created.ResultID)
 		if err != nil {
 			t.Errorf("delete inference result: %v", err)
 		}
@@ -182,20 +173,12 @@ func TestCreateInferenceResultWithoutDetections(t *testing.T) {
 		persistedDetectionCount int
 	)
 
-	err = db.pool.QueryRow(ctx, `
-		SELECT detection_count
-		FROM inference_results
-		WHERE result_id = $1
-	`, created.ResultID).Scan(&detectionCount)
+	err = db.pool.QueryRow(ctx, ` SELECT detection_count FROM inference_results WHERE result_id = $1 `, created.ResultID).Scan(&detectionCount)
 	if err != nil {
 		t.Fatalf("get persisted detection count: %v", err)
 	}
 
-	err = db.pool.QueryRow(ctx, `
-		SELECT COUNT(*)
-		FROM detections
-		WHERE result_id = $1
-	`, created.ResultID).Scan(&persistedDetectionCount)
+	err = db.pool.QueryRow(ctx, ` SELECT COUNT(*) FROM detections WHERE result_id = $1 `, created.ResultID).Scan(&persistedDetectionCount)
 	if err != nil {
 		t.Fatalf("count persisted detections: %v", err)
 	}
@@ -370,6 +353,134 @@ func TestCreateInferenceResultAndCompleteTask(t *testing.T) {
 
 	if detectionCount != len(detections) {
 		t.Errorf("expected %d persisted detections, got %d", len(detections), detectionCount)
+	}
+}
+
+func TestCreateInferenceResultAndCompleteTaskDuplicate(t *testing.T) {
+	db := newInferenceTaskTestDB(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	taskID := createInferenceResultTestTask(t, db, ctx)
+
+	firstResult := InferenceResult{
+		TaskID:             taskID,
+		Status:             "success",
+		CompletedAt:        time.Now().UTC(),
+		ProcessingDuration: 420 * time.Millisecond,
+		ResultMetadata:     []byte(`{"engine":"first"}`),
+	}
+
+	firstDetections := []Detection{
+		{
+			ClassID:    0,
+			ClassName:  "person",
+			Confidence: 0.95,
+			XMin:       0.1,
+			YMin:       0.2,
+			Width:      0.3,
+			Height:     0.4,
+		},
+	}
+
+	created, err := db.CreateInferenceResultAndCompleteTask(ctx, firstResult, firstDetections, 2)
+	if err != nil {
+		t.Fatalf("create first inference result: %v", err)
+	}
+
+	if created.ResultID == "" {
+		t.Fatal("expected generated result ID")
+	}
+
+	secondResult := InferenceResult{
+		TaskID:             taskID,
+		Status:             "success",
+		CompletedAt:        time.Now().UTC(),
+		ProcessingDuration: 900 * time.Millisecond,
+		ResultMetadata:     []byte(`{"engine":"second"}`),
+	}
+
+	secondDetections := []Detection{
+		{
+			ClassID:    1,
+			ClassName:  "helmet",
+			Confidence: 0.87,
+			XMin:       0.5,
+			YMin:       0.2,
+			Width:      0.2,
+			Height:     0.3,
+		},
+	}
+
+	_, err = db.CreateInferenceResultAndCompleteTask(ctx, secondResult, secondDetections, 9)
+	if !errors.Is(err, ErrInferenceResultAlreadyExists) {
+		t.Fatalf("expected ErrInferenceResultAlreadyExists, got %v", err)
+	}
+
+	var (
+		resultCount    int
+		detectionCount int
+		resultID       string
+		resultMetadata []byte
+	)
+
+	err = db.pool.QueryRow(ctx, `
+	SELECT COUNT(*)
+	FROM inference_results
+	WHERE task_id = $1
+`, taskID).Scan(&resultCount)
+	if err != nil {
+		t.Fatalf("count inference results: %v", err)
+	}
+
+	err = db.pool.QueryRow(ctx, `
+	SELECT result_id::text, result_metadata
+	FROM inference_results
+	WHERE task_id = $1
+`, taskID).Scan(&resultID, &resultMetadata)
+	if err != nil {
+		t.Fatalf("get persisted inference result: %v", err)
+	}
+
+	if resultCount != 1 {
+		t.Errorf("expected 1 inference result, got %d", resultCount)
+	}
+
+	if resultID != created.ResultID {
+		t.Errorf("expected original result ID %q, got %q", created.ResultID, resultID)
+	}
+
+	assertJSONEqual(t, "result metadata", resultMetadata, firstResult.ResultMetadata)
+
+	err = db.pool.QueryRow(ctx, `
+		SELECT COUNT(*)
+		FROM detections
+		WHERE result_id = $1
+	`, created.ResultID).Scan(&detectionCount)
+	if err != nil {
+		t.Fatalf("count persisted detections: %v", err)
+	}
+
+	if detectionCount != len(firstDetections) {
+		t.Errorf("expected %d original detections, got %d", len(firstDetections), detectionCount)
+	}
+
+	updatedTask, err := db.GetInferenceTask(ctx, taskID)
+	if err != nil {
+		t.Fatalf("get completed inference task: %v", err)
+	}
+
+	if updatedTask.Status != InferenceTaskStatusCompleted {
+		t.Errorf("expected task status %q, got %q", InferenceTaskStatusCompleted, updatedTask.Status)
+	}
+
+	if updatedTask.RetryCount != 2 {
+		t.Errorf("expected original retry count 2, got %d", updatedTask.RetryCount)
+	}
+
+	if updatedTask.CompletedAt == nil {
+		t.Fatal("expected task completed_at to remain set")
 	}
 }
 
