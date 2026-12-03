@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/NebojsaJovanovic95/VISP/internal/database"
 	"github.com/NebojsaJovanovic95/VISP/internal/messaging"
 )
 
@@ -57,7 +58,7 @@ func (s *Server) runInferenceResultConsumer(ctx context.Context) error {
 				continue
 			}
 
-			if err := validateInferenceResult(delivery); err != nil {
+			if err := validateInferenceResult(delivery.Result, delivery.CorrelationID()); err != nil {
 				fmt.Printf("Invalid inference result: %v\n", err)
 
 				if rejectErr := delivery.Reject(false); rejectErr != nil {
@@ -72,22 +73,57 @@ func (s *Server) runInferenceResultConsumer(ctx context.Context) error {
 	}
 }
 
-func validateInferenceResult(delivery messaging.InferenceResultDelivery) error {
-	if delivery.Result.TaskID == "" {
+func validateInferenceResult(result messaging.InferenceResult, correlationID string) error {
+	if result.TaskID == "" {
 		return fmt.Errorf("inference result is missing task_id")
 	}
 
-	correlationID := delivery.CorrelationID()
 	if correlationID == "" {
 		return fmt.Errorf("inference result is missing AMQP correlation ID")
 	}
 
-	if delivery.Result.TaskID != correlationID {
+	if result.TaskID != correlationID {
 		return fmt.Errorf(
 			"inference result task_id %q does not match AMQP correlation ID %q",
-			delivery.Result.TaskID,
+			result.TaskID,
 			correlationID,
 		)
+	}
+
+	return nil
+}
+
+func (s *Server) persistInferenceResult(
+	ctx context.Context,
+	result messaging.InferenceResult,
+) error {
+	if result.Status != "completed" {
+		return fmt.Errorf("persist inference result: unsupported result status %q", result.Status)
+	}
+
+	databaseResult := database.InferenceResult{
+		TaskID:             result.TaskID,
+		Status:             result.Status,
+		CompletedAt:        result.CompletedAt,
+		ProcessingDuration: result.ProcessingDuration,
+	}
+
+	detections := make([]database.Detection, 0, len(result.Detections))
+
+	for _, detection := range result.Detections {
+		detections = append(detections, database.Detection{
+			ClassID:    detection.ClassID,
+			ClassName:  detection.ClassName,
+			Confidence: detection.Confidence,
+			XMin:       detection.XMin,
+			YMin:       detection.YMin,
+			Width:      detection.Width,
+			Height:     detection.Height,
+		})
+	}
+
+	if _, err := s.db.CreateInferenceResultAndCompleteTask(ctx, databaseResult, detections, 0); err != nil {
+		return fmt.Errorf("persist inference result for task %s: %w", result.TaskID, err)
 	}
 
 	return nil
