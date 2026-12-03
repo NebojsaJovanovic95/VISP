@@ -330,17 +330,48 @@ Retry, recovery, and handling of uncertain publication outcomes are addressed in
 
 ### 6F – Inference Result Reception and Persistence
 
-- [ ] Implement asynchronous result reception from RabbitMQ.
-- [ ] Correlate received results with their inference tasks.
-- [ ] Validate incoming result messages.
-- [ ] Handle successful inference results, including results containing zero detections.
-- [ ] Persist inference result metadata.
-- [ ] Persist individual detection records.
-- [ ] Update the associated inference task lifecycle status.
-- [ ] Ensure result persistence is transactional and consistent.
-- [ ] Prevent duplicate result processing when messages are delivered more than once.
-- [ ] Acknowledge messages only after successful processing or an explicitly handled failure.
-- [ ] Add automated tests for result reception, validation, persistence, and duplicate delivery.
+- [x] Implement asynchronous result reception from RabbitMQ.
+- [x] Correlate received results with their inference tasks.
+- [x] Validate incoming result messages.
+- [x] Handle successful inference results, including results containing zero detections.
+- [x] Persist inference result metadata.
+- [x] Persist individual detection records.
+- [x] Update the associated inference task lifecycle status.
+- [x] Ensure result persistence is transactional and consistent.
+- [x] Prevent duplicate result processing when messages are delivered more than once.
+- [x] Acknowledge messages only after successful processing or an explicitly handled failure.
+- [x] Add automated tests for result reception, validation, persistence, and duplicate delivery.
+
+**Status: Complete — December 3, 2026**
+
+**Implementation Notes:**
+
+- The Server initializes an inference result consumer using the durable RabbitMQ exchange and queue `visp.inference.results`.
+- The consumer receives inference results asynchronously, decodes their JSON payloads, and makes each delivery available to the Server for processing.
+- The Server validates that each result contains a task identifier and that the AMQP correlation ID matches the result's task ID.
+- Successful inference results are persisted in PostgreSQL, including result metadata and individual detection records.
+- Results containing zero detections are supported and persisted with a detection count of zero.
+- Result persistence and the associated inference task lifecycle update are performed transactionally.
+- Successfully persisted results cause the associated inference task to transition to `completed`.
+- Duplicate results are identified using the database's unique result constraint. An already-persisted result is treated as a handled duplicate and is acknowledged without creating additional records.
+- Invalid message payloads and invalid task correlation are rejected without requeue.
+- Messages are acknowledged only after successful persistence or recognition of an already-persisted result. Other persistence failures return an error without acknowledging the delivery, allowing RabbitMQ to redeliver it after the consumer channel is closed.
+- The result consumer is integrated into Server startup and shutdown.
+
+**Verification:**
+
+- Unit tests for inference result validation, including missing and mismatched task and correlation identifiers.
+- PostgreSQL integration tests for successful result persistence, detection persistence, and task lifecycle updates.
+- PostgreSQL integration test for results containing zero detections.
+- Tests verifying unsupported result statuses do not complete the associated task or persist a result.
+- Test verifying database failures do not result in a completed task.
+- RabbitMQ consumer integration tests covering result delivery, message decoding, acknowledgement, rejection, and redelivery.
+- Server-level RabbitMQ and PostgreSQL integration test covering asynchronous result reception, result persistence, detection persistence, and task completion.
+- Duplicate-delivery integration test verifying that publishing the same result twice does not create duplicate result records or detections.
+- Sentinel result verification confirming the consumer progresses beyond the duplicate delivery and continues processing subsequent messages.
+- Full project test suite: `go test ./...` passed.
+
+**Milestone 6F is complete.** Retry policies, task timeouts, recovery of interrupted processing, and terminal failure handling remain in Milestone 6G.
 
 ### 6G – Failure Handling and Recovery
 
