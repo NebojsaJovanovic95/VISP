@@ -1,4 +1,4 @@
-import pika
+import pika, threading
 from collections.abc import Callable
 
 from inference_engine.config import Config
@@ -17,6 +17,11 @@ class RabbitMQClient:
         self._consumer_channel = None
         self._publisher_channel = None
         self._consumer_tag = None
+
+        self._publisher_condition = threading.Condition()
+        self._pending_publish_tags = set()
+        self._publisher_nacks = set()
+        self._publisher_returns = set()
 
     def connect(self):
         parameters = pika.URLParameters(self._config.rabbitmq_url)
