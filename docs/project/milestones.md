@@ -375,16 +375,20 @@ Retry, recovery, and handling of uncertain publication outcomes are addressed in
 
 ### 6G – Failure Handling and Recovery
 
-- [ ] Implement inference task timeout and failure handling.
-- [ ] Implement the Server-managed retry policy.
-- [ ] Respect the configured retry limit and retry interval.
-- [ ] Handle unsuccessful inference results.
-- [ ] Handle Engine unavailability and interrupted message consumption.
-- [ ] Ensure unacknowledged messages can be recovered after consumer failure.
-- [ ] Mark tasks as failed when their retry limit is reached.
+- [ ] Define and document the initial retry policy, including retry limit and retry interval.
+- [ ] Implement handling of unsuccessful inference results.
+- [ ] Implement inference task timeout detection.
+- [ ] Implement Server-managed retries using the agreed retry policy.
+- [ ] Recover pending inference tasks after Server restart.
+- [ ] Handle Engine unavailability and interrupted result consumption within the initial recovery scope.
+- [ ] Mark tasks as failed when their retry allowance is exhausted.
 - [ ] Record relevant failure information.
-- [ ] Ensure task recovery does not create duplicate inference tasks or results.
-- [ ] Add automated tests for retries, timeouts, message redelivery, and terminal failures.
+- [ ] Ensure retries and message redelivery do not create duplicate inference results or tasks.
+- [ ] Add automated tests for retry limits, retry intervals, timeouts, unsuccessful results, recovery, redelivery, and terminal failures.
+
+Scope constraint: Implement only the minimum practical first-release behaviour required by the existing requirements. Comprehensive distributed recovery, transactional outbox patterns, and multi-server recovery remain deferred.
+
+Implementation approach: Work through one item at a time, agree on its design before coding, and do not expand scope without an explicit decision.
 
 ### 6H – Inference Workflow Integration Testing
 

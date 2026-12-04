@@ -79,3 +79,37 @@ Consequently, this partial index cannot fully support the latest-task lookup.
 - A non-partial composite index on `(camera_subscription_id, created_at DESC)` may provide better query performance.
 
 **Revisit:** During database performance review or before production deployment, using query-plan analysis to determine the appropriate index.
+
+## Punch Item 4 — Comprehensive Inference Failure Handling and Distributed Recovery
+
+**Status:** Deferred
+
+**Description:**
+
+Revisit and expand inference task failure handling and recovery beyond the requirements of the initial VISP release.
+
+This may include more comprehensive handling of distributed failures, messaging reliability, uncertain message delivery, and recovery across multiple Server and Inference Engine instances.
+
+**Future considerations:**
+- Evaluate advanced recovery mechanisms for uncertain RabbitMQ publication outcomes.
+- Consider transactional outbox or equivalent approaches for database and message consistency.
+- Evaluate recovery behaviour across multiple VISP Server and Inference Engine instances.
+- Consider more advanced retry strategies and failure classification.
+- Review additional monitoring and operational tooling for failed or stalled inference tasks.
+
+**Current Decision:**
+
+- M6G will implement only the minimum practical failure-handling and recovery behaviour required for the initial VISP release and existing system requirements.
+- A simple, explicitly defined retry policy will be used.
+- Failed inference results, task timeouts, retry exhaustion, and recovery of pending tasks after Server restarts will be addressed within the agreed M6G scope.
+- Tasks will be retried where appropriate and transitioned to `failed` when their retry allowance is exhausted.
+- A comprehensive distributed recovery system is not required for the initial release.
+- No speculative failure scenarios, infrastructure, or additional features will be introduced without an explicit design decision.
+
+**What we do now:**
+
+Complete M6G incrementally, addressing one agreed item at a time. Agree on the design before implementation and do not expand the scope without an explicit decision.
+
+Anything beyond the agreed first-release requirements remains deferred. This deferred work is not a blocker for the initial release.
+
+**Revisit:** During production-readiness review or when planning multi-server and distributed deployment support.
