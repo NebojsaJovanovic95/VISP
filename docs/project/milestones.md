@@ -375,20 +375,25 @@ Retry, recovery, and handling of uncertain publication outcomes are addressed in
 
 ### 6G – Failure Handling and Recovery
 
-- [ ] Define and document the initial retry policy, including retry limit and retry interval.
-- [ ] Implement handling of unsuccessful inference results.
-- [ ] Implement inference task timeout detection.
-- [ ] Implement Server-managed retries using the agreed retry policy.
-- [ ] Recover pending inference tasks after Server restart.
-- [ ] Handle Engine unavailability and interrupted result consumption within the initial recovery scope.
-- [ ] Mark tasks as failed when their retry allowance is exhausted.
-- [ ] Record relevant failure information.
-- [ ] Ensure retries and message redelivery do not create duplicate inference results or tasks.
-- [ ] Add automated tests for retry limits, retry intervals, timeouts, unsuccessful results, recovery, redelivery, and terminal failures.
+- [x] Handle unsuccessful inference results reported by the Engine.
+- [x] Read optional failure details from the RabbitMQ failure_reason header.
+- [x] Log the failed task ID and failure reason.
+- [x] Mark the corresponding inference task as failed.
+- [x] Acknowledge failed result messages after successfully updating the task.
+- [x] Preserve existing successful-result handling.
+- [x] Preserve RabbitMQ redelivery behaviour when result processing fails before acknowledgement.
+- [x] Add automated tests for unsuccessful results, failure headers, task status updates, message acknowledgement, and redelivery.
 
-Scope constraint: Implement only the minimum practical first-release behaviour required by the existing requirements. Comprehensive distributed recovery, transactional outbox patterns, and multi-server recovery remain deferred.
+**Status: Complete — December 3, 2026**
 
-Implementation approach: Work through one item at a time, agree on its design before coding, and do not expand scope without an explicit decision.
+Scope decisions:
+- No automatic retries.
+- No retry counters or retry-related database migrations.
+- No retry intervals or scheduling.
+- No inference task timeout detection.
+- No automatic recovery or redispatch of pending/failed tasks.
+- No comprehensive distributed failure-recovery mechanisms.
+Deferred: See Punch Item 5 — Inference Task Retry and Automatic Recovery.
 
 ### 6H – Inference Workflow Integration Testing
 

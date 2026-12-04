@@ -113,3 +113,38 @@ Complete M6G incrementally, addressing one agreed item at a time. Agree on the d
 Anything beyond the agreed first-release requirements remains deferred. This deferred work is not a blocker for the initial release.
 
 **Revisit:** During production-readiness review or when planning multi-server and distributed deployment support.
+
+## Punch Item 5 — Inference Task Retry and Automatic Recovery
+
+**Status:** Deferred
+
+**Description:**
+
+Revisit automatic retry and recovery of inference tasks that fail during processing or dispatch.
+
+The initial VISP release will record unsuccessful inference attempts and mark the corresponding tasks as failed. Automatic retries and recovery mechanisms are intentionally excluded.
+
+**Future considerations:**
+- Define a retry policy, including retry limits and retry intervals.
+- Implement Server-managed retry scheduling.
+- Determine how pending and failed tasks can be recovered and redispatched.
+- Evaluate recovery behaviour after Server restarts and Engine interruptions.
+- Prevent duplicate processing and result persistence during retries.
+- Consider more comprehensive messaging and distributed recovery mechanisms.
+
+**Current Decision:**
+
+- Automatic retries are not part of the initial VISP release.
+- When the Engine reports an unsuccessful inference result, the Server reads the optional `failure_reason` RabbitMQ header and logs the task ID and failure reason.
+- The Server marks the corresponding inference task as `failed`.
+- The Server acknowledges the RabbitMQ message after successfully handling the failure.
+- No retry scheduling, retry-related database migrations, or additional retry infrastructure will be introduced.
+- Existing task lifecycle statuses remain unchanged.
+
+**What we do now:**
+
+Handle unsuccessful inference results by logging the failure, marking the task as `failed`, and acknowledging the message.
+
+Retry policy and automatic recovery are deferred to a future release. This deferred work is not a blocker for the initial release.
+
+**Revisit:** When planning a future release that introduces automatic inference retry and recovery.

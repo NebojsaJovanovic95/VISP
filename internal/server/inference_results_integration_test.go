@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/NebojsaJovanovic95/VISP/internal/config"
+	"github.com/NebojsaJovanovic95/VISP/internal/database"
 	"github.com/NebojsaJovanovic95/VISP/internal/messaging"
 	amqp "github.com/rabbitmq/amqp091-go"
 )
@@ -19,6 +20,7 @@ func TestInferenceResultConsumerIntegration(t *testing.T) {
 
 	server, pool, ctx, taskID := newInferenceResultPersistenceFixture(t)
 	_, _, _, sentinelTaskID := newInferenceResultPersistenceFixture(t)
+	_, _, _, failedTaskID := newInferenceResultPersistenceFixture(t)
 
 	cfg, err := config.LoadServer()
 	if err != nil {
@@ -64,7 +66,7 @@ func TestInferenceResultConsumerIntegration(t *testing.T) {
 
 	result := messaging.InferenceResult{
 		TaskID:             taskID,
-		Status:             "completed",
+		Status:             database.InferenceTaskStatusCompleted,
 		CompletedAt:        time.Now().UTC(),
 		ProcessingDuration: 250 * time.Millisecond,
 		Detections: []messaging.Detection{
@@ -107,8 +109,41 @@ func TestInferenceResultConsumerIntegration(t *testing.T) {
 		}
 	}
 
+	publishFailure := func(id, reason string) {
+		message := messaging.InferenceResult{
+			TaskID: id,
+			Status: database.InferenceTaskStatusFailed,
+		}
+
+		body, err := json.Marshal(message)
+		if err != nil {
+			t.Fatalf("marshal failed inference result: %v", err)
+		}
+
+		err = publisherChannel.PublishWithContext(
+			ctx,
+			"visp.inference.results",
+			"inference.result",
+			false,
+			false,
+			amqp.Publishing{
+				ContentType:   "application/json",
+				DeliveryMode:  amqp.Persistent,
+				CorrelationId: id,
+				Headers: amqp.Table{
+					"failure_reason": reason,
+				},
+				Body: body,
+			},
+		)
+		if err != nil {
+			t.Fatalf("publish failed inference result: %v", err)
+		}
+	}
+
 	publishResult(taskID)
 	publishResult(taskID) // Duplicate delivery
+	publishFailure(failedTaskID, "model execution failed")
 	publishResult(sentinelTaskID)
 
 	waitCtx, cancelWait := context.WithTimeout(ctx, 5*time.Second)
@@ -125,7 +160,7 @@ func TestInferenceResultConsumerIntegration(t *testing.T) {
 		`, sentinelTaskID).Scan(&status, &detectionCount)
 
 		if err == nil {
-			if status != "completed" {
+			if status != database.InferenceTaskStatusCompleted {
 				t.Fatalf("expected result status completed, got %q", status)
 			}
 			if detectionCount != 1 {
@@ -151,8 +186,22 @@ func TestInferenceResultConsumerIntegration(t *testing.T) {
 		t.Fatalf("query sentinel inference task status: %v", err)
 	}
 
-	if sentinelTaskStatus != "completed" {
+	if sentinelTaskStatus != database.InferenceTaskStatusCompleted {
 		t.Fatalf("expected sentinel task status completed, got %q", sentinelTaskStatus)
+	}
+
+	var failedTaskStatus string
+	err = pool.QueryRow(waitCtx, `
+    SELECT status
+    FROM inference_tasks
+    WHERE task_id = $1
+		`, failedTaskID).Scan(&failedTaskStatus)
+	if err != nil {
+		t.Fatalf("query failed inference task status: %v", err)
+	}
+
+	if failedTaskStatus != database.InferenceTaskStatusFailed {
+		t.Fatalf("expected task status failed, got %q", failedTaskStatus)
 	}
 
 	var resultCount int
@@ -180,12 +229,12 @@ func TestInferenceResultConsumerIntegration(t *testing.T) {
 		SELECT status
 		FROM inference_tasks
 		WHERE task_id = $1
-	`, taskID).Scan(&taskStatus)
+		`, taskID).Scan(&taskStatus)
 	if err != nil {
 		t.Fatalf("query inference task status: %v", err)
 	}
 
-	if taskStatus != "completed" {
+	if taskStatus != database.InferenceTaskStatusCompleted {
 		t.Fatalf("expected task status completed, got %q", taskStatus)
 	}
 

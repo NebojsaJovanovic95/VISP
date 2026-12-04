@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/NebojsaJovanovic95/VISP/internal/database"
 	"github.com/NebojsaJovanovic95/VISP/internal/messaging"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -61,7 +62,7 @@ func TestPersistInferenceResult(t *testing.T) {
 
 	result := messaging.InferenceResult{
 		TaskID:             taskID,
-		Status:             "completed",
+		Status:             database.InferenceTaskStatusCompleted,
 		CompletedAt:        completedAt,
 		ProcessingDuration: 1250 * time.Millisecond,
 		Detections: []messaging.Detection{
@@ -115,7 +116,7 @@ func TestPersistInferenceResult(t *testing.T) {
 		t.Fatalf("get persisted inference result: %v", err)
 	}
 
-	if status != "completed" {
+	if status != database.InferenceTaskStatusCompleted {
 		t.Errorf("expected result status completed, got %q", status)
 	}
 
@@ -193,7 +194,7 @@ func TestPersistInferenceResult(t *testing.T) {
 		t.Fatalf("get completed inference task: %v", err)
 	}
 
-	if task.Status != "completed" {
+	if task.Status != database.InferenceTaskStatusCompleted {
 		t.Errorf("expected task status completed, got %q", task.Status)
 	}
 
@@ -211,7 +212,7 @@ func TestPersistInferenceResultWithoutDetections(t *testing.T) {
 
 	result := messaging.InferenceResult{
 		TaskID:             taskID,
-		Status:             "completed",
+		Status:             database.InferenceTaskStatusCompleted,
 		CompletedAt:        time.Now().UTC(),
 		ProcessingDuration: 500 * time.Millisecond,
 		Detections:         []messaging.Detection{},
@@ -257,7 +258,7 @@ func TestPersistInferenceResultWithoutDetections(t *testing.T) {
 		t.Fatalf("get completed inference task: %v", err)
 	}
 
-	if task.Status != "completed" {
+	if task.Status != database.InferenceTaskStatusCompleted {
 		t.Errorf("expected task status completed, got %q", task.Status)
 	}
 }
@@ -267,7 +268,7 @@ func TestPersistInferenceResultUnsupportedStatus(t *testing.T) {
 
 	result := messaging.InferenceResult{
 		TaskID:      taskID,
-		Status:      "failed",
+		Status:      database.InferenceTaskStatusFailed,
 		CompletedAt: time.Now().UTC(),
 	}
 
@@ -281,7 +282,7 @@ func TestPersistInferenceResultUnsupportedStatus(t *testing.T) {
 		t.Fatalf("get inference task: %v", err)
 	}
 
-	if task.Status != "submitted" {
+	if task.Status != database.InferenceTaskStatusSubmitted {
 		t.Errorf("expected task status submitted, got %q", task.Status)
 	}
 
@@ -306,7 +307,7 @@ func TestPersistInferenceResultDatabaseFailure(t *testing.T) {
 
 	result := messaging.InferenceResult{
 		TaskID:      taskID,
-		Status:      "completed",
+		Status:      database.InferenceTaskStatusCompleted,
 		CompletedAt: time.Now().UTC(),
 	}
 
@@ -323,15 +324,42 @@ func TestPersistInferenceResultDatabaseFailure(t *testing.T) {
 		t.Fatalf("get inference task after failed persistence: %v", err)
 	}
 
-	if task.Status != "submitted" {
+	if task.Status != database.InferenceTaskStatusSubmitted {
 		t.Errorf("expected task status submitted after failed persistence, got %q", task.Status)
 	}
 }
 
+func TestMarkInferenceTaskFailed(t *testing.T) {
+	server, _, ctx, taskID := newInferenceResultPersistenceFixture(t)
+
+	if err := server.db.UpdateInferenceTaskStatus(
+		ctx,
+		taskID,
+		database.InferenceTaskStatusFailed,
+	); err != nil {
+		t.Fatalf("mark inference task as failed: %v", err)
+	}
+
+	task, err := server.db.GetInferenceTask(ctx, taskID)
+	if err != nil {
+		t.Fatalf("get failed inference task: %v", err)
+	}
+
+	if task.Status != database.InferenceTaskStatusFailed {
+		t.Errorf("expected task status failed, got %q", task.Status)
+	}
+
+	if task.CompletedAt == nil {
+		t.Error("expected task completed_at to be set")
+	}
+
+	if task.RetryCount != 0 {
+		t.Errorf("expected retry count 0, got %d", task.RetryCount)
+	}
+}
+
 // newInferenceResultPersistenceFixture creates a submitted task for persistence tests.
-func newInferenceResultPersistenceFixture(
-	t *testing.T,
-) (*Server, *pgxpool.Pool, context.Context, string) {
+func newInferenceResultPersistenceFixture(t *testing.T) (*Server, *pgxpool.Pool, context.Context, string) {
 	t.Helper()
 
 	server, pool := newSchedulerIntegrationDependencies(t)
@@ -361,9 +389,9 @@ func newInferenceResultPersistenceFixture(
 
 	_, err := pool.Exec(ctx, `
 		UPDATE inference_tasks
-		SET status = 'submitted', submitted_at = NOW()
+		SET status = $2, submitted_at = NOW()
 		WHERE task_id = $1
-	`, taskID)
+	`, taskID, database.InferenceTaskStatusSubmitted)
 	if err != nil {
 		t.Fatalf("mark inference task as submitted: %v", err)
 	}
@@ -373,11 +401,7 @@ func newInferenceResultPersistenceFixture(
 
 // registerInferenceResultCleanup removes result records before the shared
 // scheduler cleanup removes their referenced inference tasks.
-func registerInferenceResultCleanup(
-	t *testing.T,
-	pool *pgxpool.Pool,
-	prefix string,
-) {
+func registerInferenceResultCleanup(t *testing.T, pool *pgxpool.Pool, prefix string) {
 	t.Helper()
 
 	t.Cleanup(func() {

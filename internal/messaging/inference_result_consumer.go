@@ -23,6 +23,7 @@ type InferenceResultConsumer struct {
 // InferenceResultDelivery represents a delivered inference result and its decoding error, if any.
 type InferenceResultDelivery struct {
 	Result   InferenceResult
+	Headers  amqp.Table
 	Err      error
 	delivery amqp.Delivery
 }
@@ -132,6 +133,7 @@ func (c *InferenceResultConsumer) Consume(ctx context.Context) (<-chan Inference
 
 			resultDelivery := InferenceResultDelivery{
 				Result:   result,
+				Headers:  delivery.Headers,
 				Err:      err,
 				delivery: delivery,
 			}

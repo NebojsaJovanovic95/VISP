@@ -7,6 +7,7 @@ import (
 
 	"github.com/NebojsaJovanovic95/VISP/internal/database"
 	"github.com/NebojsaJovanovic95/VISP/internal/messaging"
+	amqp "github.com/rabbitmq/amqp091-go"
 )
 
 func (s *Server) initializeInferenceResultConsumer() error {
@@ -55,7 +56,6 @@ func (s *Server) runInferenceResultConsumer(ctx context.Context) error {
 				if err := delivery.Reject(false); err != nil {
 					return fmt.Errorf("reject invalid inference result: %w", err)
 				}
-
 				continue
 			}
 
@@ -65,15 +65,33 @@ func (s *Server) runInferenceResultConsumer(ctx context.Context) error {
 				if rejectErr := delivery.Reject(false); rejectErr != nil {
 					return fmt.Errorf("reject invalid inference result: %w", rejectErr)
 				}
-
 				continue
 			}
 
-			err := s.persistInferenceResult(ctx, delivery.Result)
-			if errors.Is(err, database.ErrInferenceResultAlreadyExists) {
-				fmt.Printf("Duplicate inference result: task_id=%s\n", delivery.Result.TaskID)
-			} else if err != nil {
-				return fmt.Errorf("process inference result for task %s: %w", delivery.Result.TaskID, err)
+			switch delivery.Result.Status {
+			case "completed":
+				err := s.persistInferenceResult(ctx, delivery.Result)
+				if errors.Is(err, database.ErrInferenceResultAlreadyExists) {
+					fmt.Printf("Duplicate inference result: task_id=%s\n", delivery.Result.TaskID)
+				} else if err != nil {
+					return fmt.Errorf("process inference result for task %s: %w", delivery.Result.TaskID, err)
+				}
+
+			case "failed":
+				reason := inferenceFailureReason(delivery.Headers)
+
+				if err := s.db.UpdateInferenceTaskStatus(ctx, delivery.Result.TaskID, database.InferenceTaskStatusFailed); err != nil {
+					return fmt.Errorf("mark inference task %s as failed: %w", delivery.Result.TaskID, err)
+				}
+
+				fmt.Printf("Inference task failed: task_id=%s reason=%s\n", delivery.Result.TaskID, reason)
+			default:
+				fmt.Printf("Unsupported inference result status: task_id=%s status=%s\n", delivery.Result.TaskID, delivery.Result.Status)
+
+				if err := delivery.Reject(false); err != nil {
+					return fmt.Errorf("reject unsupported inference result: %w", err)
+				}
+				continue
 			}
 
 			if err := delivery.Ack(); err != nil {
@@ -130,4 +148,13 @@ func (s *Server) persistInferenceResult(ctx context.Context, result messaging.In
 	}
 
 	return nil
+}
+
+func inferenceFailureReason(headers amqp.Table) string {
+	reason, ok := headers["failure_reason"].(string)
+	if !ok || reason == "" {
+		return "unspecified inference failure"
+	}
+
+	return reason
 }
