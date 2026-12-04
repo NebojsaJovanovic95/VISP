@@ -9,7 +9,11 @@ class InferenceJob:
     image_reference: str
 
 
-def decode_job(body: bytes, correlation_id: str | None) -> InferenceJob:
+def decode_job(
+    body: bytes,
+    correlation_id: str | None,
+    expected_model_id: str,
+) -> InferenceJob:
     try:
         payload = json.loads(body)
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
@@ -27,6 +31,12 @@ def decode_job(body: bytes, correlation_id: str | None) -> InferenceJob:
 
     if not isinstance(model_id, str) or not model_id.strip():
         raise ValueError("model_id is required")
+
+    if model_id != expected_model_id:
+        raise ValueError(
+            f"Job model_id '{model_id}' does not match "
+            f"configured model_id '{expected_model_id}'"
+        )
 
     if not isinstance(image_reference, str) or not image_reference.strip():
         raise ValueError("image_reference is required")
