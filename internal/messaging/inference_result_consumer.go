@@ -30,11 +30,19 @@ type InferenceResultDelivery struct {
 
 // NewInferenceResultConsumer initializes the inference result consumer.
 func NewInferenceResultConsumer(rabbitMQ *RabbitMQ) (*InferenceResultConsumer, error) {
-	return newInferenceResultConsumer(rabbitMQ, inferenceResultQueue)
+	return newInferenceResultConsumer(
+		rabbitMQ,
+		inferenceResultQueue,
+		inferenceResultRoutingKey,
+	)
 }
 
 // newInferenceResultConsumer initializes a consumer for the specified result queue.
-func newInferenceResultConsumer(rabbitMQ *RabbitMQ, queueName string) (*InferenceResultConsumer, error) {
+func newInferenceResultConsumer(
+	rabbitMQ *RabbitMQ,
+	queueName string,
+	routingKey string,
+) (*InferenceResultConsumer, error) {
 	if rabbitMQ == nil || rabbitMQ.IsClosed() {
 		return nil, fmt.Errorf("initialize inference result consumer: RabbitMQ connection is unavailable")
 	}
@@ -73,7 +81,7 @@ func newInferenceResultConsumer(rabbitMQ *RabbitMQ, queueName string) (*Inferenc
 
 	err = channel.QueueBind(
 		queueName,
-		inferenceResultRoutingKey,
+		routingKey,
 		inferenceResultExchange,
 		false, // no-wait
 		nil,

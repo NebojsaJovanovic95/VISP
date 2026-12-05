@@ -13,6 +13,8 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 )
 
+const testInferenceResultRoutingKey = "test"
+
 func TestInferenceResultConsumerIntegration(t *testing.T) {
 	if os.Getenv("VISP_RABBITMQ_INTEGRATION_TEST") != "1" {
 		t.Skip("set VISP_RABBITMQ_INTEGRATION_TEST=1 to run RabbitMQ integration tests")
@@ -47,7 +49,7 @@ func TestInferenceResultConsumerIntegration(t *testing.T) {
 		}
 	}()
 
-	consumer, err := newInferenceResultConsumer(rabbitMQ, queueName)
+	consumer, err := newInferenceResultConsumer(rabbitMQ, queueName, testInferenceResultRoutingKey)
 	if err != nil {
 		t.Fatalf("initialize inference result consumer: %v", err)
 	}
@@ -74,7 +76,7 @@ func TestInferenceResultConsumerIntegration(t *testing.T) {
 		err := publisherChannel.PublishWithContext(
 			ctx,
 			inferenceResultExchange,
-			inferenceResultRoutingKey,
+			testInferenceResultRoutingKey,
 			false,
 			false,
 			amqp.Publishing{
