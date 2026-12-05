@@ -123,7 +123,7 @@ func TestInferenceResultConsumerIntegration(t *testing.T) {
 		err = publisherChannel.PublishWithContext(
 			ctx,
 			"visp.inference.results",
-			"inference.result",
+			testRoutingKey,
 			false,
 			false,
 			amqp.Publishing{
@@ -152,7 +152,7 @@ func TestInferenceResultConsumerIntegration(t *testing.T) {
 		err = publisherChannel.PublishWithContext(
 			ctx,
 			"visp.inference.results",
-			"inference.result",
+			testRoutingKey,
 			false,
 			false,
 			amqp.Publishing{

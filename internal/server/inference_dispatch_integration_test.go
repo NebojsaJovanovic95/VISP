@@ -1,23 +1,17 @@
 package server
 
 import (
-	"context"
-	"os"
-	"testing"
-	"time"
-
 	"github.com/NebojsaJovanovic95/VISP/internal/config"
 	"github.com/NebojsaJovanovic95/VISP/internal/messaging"
 	amqp "github.com/rabbitmq/amqp091-go"
+	"os"
+	"testing"
 )
 
 func TestInitializeInferenceJobDispatch(t *testing.T) {
 	if os.Getenv("VISP_RABBITMQ_INTEGRATION_TEST") != "1" {
 		t.Skip("RabbitMQ integration test is not enabled")
 	}
-
-	_, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
 
 	cfg, err := config.LoadServer()
 	if err != nil {

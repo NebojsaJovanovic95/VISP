@@ -69,12 +69,20 @@ func TestInferenceJobPublisherIntegration(t *testing.T) {
 
 	// Remove the durable test queue after the integration test.
 	defer func() {
-		if _, err := channel.QueueDelete(
+		cleanupChannel, err := rabbitMQ.connection.Channel()
+		if err != nil {
+			t.Errorf("open queue cleanup channel: %v", err)
+			return
+		}
+		defer cleanupChannel.Close()
+
+		_, err = cleanupChannel.QueueDelete(
 			queueName,
 			false, // if-unused
 			false, // if-empty
 			false, // no-wait
-		); err != nil {
+		)
+		if err != nil {
 			t.Errorf("delete test queue: %v", err)
 		}
 	}()
