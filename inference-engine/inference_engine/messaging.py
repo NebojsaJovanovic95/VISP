@@ -100,6 +100,9 @@ class RabbitMQClient:
             durable=True,
         )
 
+    def acknowledge_job(self, delivery_tag: int):
+        self._consumer_channel.basic_ack(delivery_tag=delivery_tag)
+
     def publish_result(
         self,
         result: InferenceResult,
@@ -114,7 +117,7 @@ class RabbitMQClient:
             if task_id in self._publisher_nacks:
                 self._publisher_nacks.remove(task_id)
 
-            delivery_tag = self._publisher_channel.get_next_publish_seq_no()
+            delivery_tag = self._publisher_channel.next_publish_seq_no
             self._pending_publish_tags.add(delivery_tag)
 
         try:

@@ -1,0 +1,76 @@
+import json
+import os
+import uuid
+from datetime import datetime, timezone
+
+import pika
+import pytest
+
+from inference_engine.config import Config
+from inference_engine.messaging import (
+    RabbitMQClient,
+    RESULTS_EXCHANGE,
+    RESULTS_ROUTING_KEY,
+)
+from inference_engine.results import create_completed_result
+
+
+@pytest.mark.skipif(
+    os.getenv("VISP_RABBITMQ_INTEGRATION_TEST") != "1",
+    reason="RabbitMQ integration test is disabled",
+)
+def test_publish_inference_result():
+    config = Config(
+        rabbitmq_url=os.environ["VISP_RABBITMQ_URL"],
+        model_id=str(uuid.uuid4()),
+    )
+
+    client = RabbitMQClient(config)
+    test_channel = None
+    queue_name = f"visp.test.results.{uuid.uuid4()}"
+
+    try:
+        client.connect()
+
+        test_channel = client._connection.channel()
+
+        test_channel.queue_declare(
+            queue=queue_name,
+            exclusive=True,
+        )
+        test_channel.queue_bind(
+            exchange=RESULTS_EXCHANGE,
+            queue=queue_name,
+            routing_key=RESULTS_ROUTING_KEY,
+        )
+
+        task_id = str(uuid.uuid4())
+        result = create_completed_result(
+            task_id=task_id,
+            processing_duration_ns=1500000,
+        )
+
+        client.publish_result(result)
+
+        method, properties, body = test_channel.basic_get(
+            queue=queue_name,
+            auto_ack=True,
+        )
+
+        assert method is not None
+        assert properties.correlation_id == task_id
+        assert properties.content_type == "application/json"
+        assert properties.delivery_mode == pika.DeliveryMode.Persistent
+
+        payload = json.loads(body)
+
+        assert payload["task_id"] == task_id
+        assert payload["status"] == "completed"
+        assert payload["processing_duration"] == 1500000
+        assert payload["detections"] == []
+
+    finally:
+        if test_channel is not None and test_channel.is_open:
+            test_channel.queue_delete(queue=queue_name)
+
+        client.close()
