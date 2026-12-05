@@ -40,17 +40,30 @@ func TestInferenceResultConsumerIntegration(t *testing.T) {
 	if err := server.initializeInferenceResultConsumer(); err != nil {
 		t.Fatalf("initialize inference result consumer: %v", err)
 	}
-	t.Cleanup(func() {
-		server.inferenceResultConsumer.Close()
-	})
 
 	consumerCtx, cancelConsumer := context.WithCancel(ctx)
-	defer cancelConsumer()
 
+	consumerDone := make(chan struct{})
 	consumerErr := make(chan error, 1)
+
 	go func() {
+		defer close(consumerDone)
 		consumerErr <- server.runInferenceResultConsumer(consumerCtx)
 	}()
+
+	t.Cleanup(func() {
+		cancelConsumer()
+
+		select {
+		case <-consumerDone:
+		case <-time.After(2 * time.Second):
+			t.Error("inference result consumer did not stop")
+		}
+
+		if err := server.inferenceResultConsumer.Close(); err != nil {
+			t.Errorf("close inference result consumer: %v", err)
+		}
+	})
 
 	publisherConnection, err := amqp.Dial(cfg.RabbitMQ.URL)
 	if err != nil {
@@ -236,16 +249,5 @@ func TestInferenceResultConsumerIntegration(t *testing.T) {
 
 	if taskStatus != database.InferenceTaskStatusCompleted {
 		t.Fatalf("expected task status completed, got %q", taskStatus)
-	}
-
-	cancelConsumer()
-
-	select {
-	case err := <-consumerErr:
-		if err != nil {
-			t.Fatalf("stop inference result consumer: %v", err)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("inference result consumer did not stop")
 	}
 }

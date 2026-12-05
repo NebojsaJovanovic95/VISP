@@ -33,16 +33,7 @@ func TestInferenceResultConsumerIntegration(t *testing.T) {
 	defer rabbitMQ.Close()
 
 	queueName := fmt.Sprintf("visp.inference.results.test.%s", uuid.NewString())
-
-	consumer, err := newInferenceResultConsumer(rabbitMQ, queueName)
-	if err != nil {
-		t.Fatalf("initialize inference result consumer: %v", err)
-	}
 	defer func() {
-		if err := consumer.Close(); err != nil {
-			t.Errorf("close inference result consumer: %v", err)
-		}
-
 		cleanupChannel, err := rabbitMQ.connection.Channel()
 		if err != nil {
 			t.Errorf("open queue cleanup channel: %v", err)
@@ -53,6 +44,16 @@ func TestInferenceResultConsumerIntegration(t *testing.T) {
 		_, err = cleanupChannel.QueueDelete(queueName, false, false, false)
 		if err != nil {
 			t.Errorf("delete test queue: %v", err)
+		}
+	}()
+
+	consumer, err := newInferenceResultConsumer(rabbitMQ, queueName)
+	if err != nil {
+		t.Fatalf("initialize inference result consumer: %v", err)
+	}
+	defer func() {
+		if err := consumer.Close(); err != nil {
+			t.Errorf("close inference result consumer: %v", err)
 		}
 	}()
 

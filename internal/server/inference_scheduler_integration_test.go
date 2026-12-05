@@ -249,9 +249,7 @@ func TestScheduleInferenceForCameraWithoutAvailableImage(t *testing.T) {
 
 // Integration test dependencies and fixture helpers.
 
-func newSchedulerIntegrationDependencies(
-	t *testing.T,
-) (*Server, *pgxpool.Pool) {
+func newSchedulerIntegrationDependencies(t *testing.T) (*Server, *pgxpool.Pool) {
 	t.Helper()
 
 	if os.Getenv("POSTGRES_PASSWORD") == "" {

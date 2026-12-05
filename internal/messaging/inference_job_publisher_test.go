@@ -65,16 +65,6 @@ func TestInferenceJobPublisherIntegration(t *testing.T) {
 	modelID := uuid.NewString()
 	taskID := uuid.NewString()
 
-	// The publisher owns model-specific queue declaration and binding.
-	if err := publisher.DeclareModelQueue(modelID); err != nil {
-		t.Fatalf("declare model queue: %v", err)
-	}
-
-	// Verify that declaring an existing queue and binding is idempotent.
-	if err := publisher.DeclareModelQueue(modelID); err != nil {
-		t.Fatalf("declare model queue a second time: %v", err)
-	}
-
 	queueName := inferenceJobQueueName(modelID)
 
 	// Remove the durable test queue after the integration test.
@@ -88,6 +78,16 @@ func TestInferenceJobPublisherIntegration(t *testing.T) {
 			t.Errorf("delete test queue: %v", err)
 		}
 	}()
+
+	// The publisher owns model-specific queue declaration and binding.
+	if err := publisher.DeclareModelQueue(modelID); err != nil {
+		t.Fatalf("declare model queue: %v", err)
+	}
+
+	// Verify that declaring an existing queue and binding is idempotent.
+	if err := publisher.DeclareModelQueue(modelID); err != nil {
+		t.Fatalf("declare model queue a second time: %v", err)
+	}
 
 	deliveries, err := channel.ConsumeWithContext(
 		ctx,
