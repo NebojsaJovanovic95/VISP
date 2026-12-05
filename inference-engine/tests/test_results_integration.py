@@ -73,4 +73,12 @@ def test_publish_inference_result():
         if test_channel is not None and test_channel.is_open:
             test_channel.queue_delete(queue=queue_name)
 
+        if (
+            client._consumer_channel is not None
+            and client._consumer_channel.is_open
+        ):
+            client._consumer_channel.queue_delete(
+                queue=f"visp.inference.jobs.{config.model_id}"
+            )
+
         client.close()
