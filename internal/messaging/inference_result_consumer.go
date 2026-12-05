@@ -159,7 +159,7 @@ func (c *InferenceResultConsumer) Consume(ctx context.Context) (<-chan Inference
 			select {
 			case results <- resultDelivery:
 			case <-ctx.Done():
-				return
+				// Keep draining deliveries until RabbitMQ closes the channel.
 			}
 		}
 	}()

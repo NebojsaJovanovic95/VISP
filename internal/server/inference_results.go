@@ -39,6 +39,10 @@ func (s *Server) runInferenceResultConsumer(ctx context.Context) error {
 	for {
 		select {
 		case <-ctx.Done():
+			for range deliveries {
+				// Drain remaining deliveries until the consumer is cancelled.
+			}
+
 			fmt.Println("Inference result consumer stopped")
 			return nil
 
