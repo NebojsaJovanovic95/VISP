@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/NebojsaJovanovic95/VISP/internal/config"
 	"github.com/NebojsaJovanovic95/VISP/internal/database"
 	"github.com/NebojsaJovanovic95/VISP/internal/messaging"
+	"github.com/google/uuid"
 	amqp "github.com/rabbitmq/amqp091-go"
 )
 
@@ -37,8 +39,22 @@ func TestInferenceResultConsumerIntegration(t *testing.T) {
 
 	server.rabbitMQ = rabbitMQ
 
-	if err := server.initializeInferenceResultConsumer(); err != nil {
-		t.Fatalf("initialize inference result consumer: %v", err)
+	queueName := fmt.Sprintf("visp.inference.results.test.%s", uuid.NewString())
+	testRoutingKey := "test"
+
+	t.Cleanup(func() {
+		if err := messaging.DeleteQueue(rabbitMQ, queueName); err != nil {
+			t.Errorf("delete test results queue: %v", err)
+		}
+	})
+
+	server.inferenceResultConsumer, err = messaging.NewInferenceResultConsumerWithQueue(
+		rabbitMQ,
+		queueName,
+		testRoutingKey,
+	)
+	if err != nil {
+		t.Fatalf("initialize test inference result consumer: %v", err)
 	}
 
 	consumerCtx, cancelConsumer := context.WithCancel(ctx)

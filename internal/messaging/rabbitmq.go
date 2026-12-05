@@ -40,3 +40,23 @@ func (r *RabbitMQ) Close() error {
 func (r *RabbitMQ) IsClosed() bool {
 	return r == nil || r.connection == nil || r.connection.IsClosed()
 }
+
+// DeleteQueue deletes the queue from RabbitMQ
+func DeleteQueue(rabbitMQ *RabbitMQ, queueName string) error {
+	if rabbitMQ == nil || rabbitMQ.connection == nil {
+		return fmt.Errorf("RabbitMQ connection is nil")
+	}
+
+	channel, err := rabbitMQ.connection.Channel()
+	if err != nil {
+		return fmt.Errorf("open queue deletion channel: %w", err)
+	}
+	defer channel.Close()
+
+	_, err = channel.QueueDelete(queueName, false, false, false)
+	if err != nil {
+		return fmt.Errorf("delete queue %q: %w", queueName, err)
+	}
+
+	return nil
+}

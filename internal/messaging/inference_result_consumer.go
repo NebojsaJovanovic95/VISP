@@ -37,6 +37,16 @@ func NewInferenceResultConsumer(rabbitMQ *RabbitMQ) (*InferenceResultConsumer, e
 	)
 }
 
+// NewInferenceResultConsumerWithQueue initializes the inference result consumer with custom queueName and routingKey
+// Needed for testing
+func NewInferenceResultConsumerWithQueue(
+	rabbitMQ *RabbitMQ,
+	queueName string,
+	routingKey string,
+) (*InferenceResultConsumer, error) {
+	return newInferenceResultConsumer(rabbitMQ, queueName, routingKey)
+}
+
 // newInferenceResultConsumer initializes a consumer for the specified result queue.
 func newInferenceResultConsumer(
 	rabbitMQ *RabbitMQ,
