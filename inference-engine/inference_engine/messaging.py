@@ -107,6 +107,7 @@ class RabbitMQClient:
         self,
         result: InferenceResult,
         timeout: float = 30,
+        routing_key: str = RESULTS_ROUTING_KEY,
     ):
         task_id = result.task_id
 
@@ -123,7 +124,7 @@ class RabbitMQClient:
         try:
             self._publisher_channel.basic_publish(
                 exchange=RESULTS_EXCHANGE,
-                routing_key=RESULTS_ROUTING_KEY,
+                routing_key=routing_key,
                 body=encode_result(result),
                 properties=pika.BasicProperties(
                     content_type="application/json",

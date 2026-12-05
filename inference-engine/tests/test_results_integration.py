@@ -10,7 +10,6 @@ from inference_engine.config import Config
 from inference_engine.messaging import (
     RabbitMQClient,
     RESULTS_EXCHANGE,
-    RESULTS_ROUTING_KEY,
 )
 from inference_engine.results import create_completed_result
 
@@ -27,7 +26,8 @@ def test_publish_inference_result():
 
     client = RabbitMQClient(config)
     test_channel = None
-    queue_name = f"visp.test.results.{uuid.uuid4()}"
+    routing_key = "test"
+    queue_name = f"visp.inference.results.test.{uuid.uuid4()}"
 
     try:
         client.connect()
@@ -41,7 +41,7 @@ def test_publish_inference_result():
         test_channel.queue_bind(
             exchange=RESULTS_EXCHANGE,
             queue=queue_name,
-            routing_key=RESULTS_ROUTING_KEY,
+            routing_key=routing_key,
         )
 
         task_id = str(uuid.uuid4())
@@ -50,7 +50,7 @@ def test_publish_inference_result():
             processing_duration_ns=1500000,
         )
 
-        client.publish_result(result)
+        client.publish_result(result, routing_key=routing_key)
 
         method, properties, body = test_channel.basic_get(
             queue=queue_name,
