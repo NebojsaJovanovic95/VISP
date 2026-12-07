@@ -11,7 +11,7 @@ import (
 
 func TestCreateInferenceResult(t *testing.T) {
 	db := newInferenceTaskTestDB(t)
-	prefix := uuid.NewString()
+	prefix := "create-result-test-" + uuid.NewString()
 	registerTestCleanup(t, db, prefix)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -132,7 +132,7 @@ func TestCreateInferenceResult(t *testing.T) {
 
 func TestCreateInferenceResultWithoutDetections(t *testing.T) {
 	db := newInferenceTaskTestDB(t)
-	prefix := uuid.NewString()
+	prefix := "create-result-test-no-detections-" + uuid.NewString()
 	registerTestCleanup(t, db, prefix)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -197,7 +197,7 @@ func TestCreateInferenceResultWithoutDetections(t *testing.T) {
 
 func TestCreateInferenceResultRollsBackOnDetectionFailure(t *testing.T) {
 	db := newInferenceTaskTestDB(t)
-	prefix := uuid.NewString()
+	prefix := "create-result-test-rollback-" + uuid.NewString()
 	registerTestCleanup(t, db, prefix)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -258,7 +258,7 @@ func TestCreateInferenceResultRollsBackOnDetectionFailure(t *testing.T) {
 
 func TestCreateInferenceResultAndCompleteTask(t *testing.T) {
 	db := newInferenceTaskTestDB(t)
-	prefix := uuid.NewString()
+	prefix := "create-result-and-complete-task-test-" + uuid.NewString()
 	registerTestCleanup(t, db, prefix)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -341,7 +341,7 @@ func TestCreateInferenceResultAndCompleteTask(t *testing.T) {
 
 func TestCreateInferenceResultAndCompleteTaskDuplicate(t *testing.T) {
 	db := newInferenceTaskTestDB(t)
-	prefix := uuid.NewString()
+	prefix := "create-result-and-complete-duplicate-test-" + uuid.NewString()
 	registerTestCleanup(t, db, prefix)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -482,7 +482,7 @@ func TestCreateInferenceResultAndCompleteTaskDuplicate(t *testing.T) {
 
 func TestCreateInferenceResultAndCompleteTaskRollsBackOnTaskUpdateFailure(t *testing.T) {
 	db := newInferenceTaskTestDB(t)
-	prefix := uuid.NewString()
+	prefix := "create-result-and-complete-task-rollback-test-" + uuid.NewString()
 	registerTestCleanup(t, db, prefix)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

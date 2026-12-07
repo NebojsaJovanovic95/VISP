@@ -232,51 +232,6 @@ func createInferenceTaskTestFixture(t *testing.T, db *Database, prefix string) I
 	}
 }
 
-func createLatestImageTestCamera(t *testing.T, db *Database) string {
-	t.Helper()
-
-	ctx := context.Background()
-
-	var cameraID string
-
-	err := db.pool.QueryRow(ctx, `
-		INSERT INTO cameras (
-			camera_name,
-			rtsp_url,
-			status,
-			acquisition_interval
-		)
-		VALUES ($1, $2, 'active', INTERVAL '5 seconds')
-		RETURNING camera_id::text
-	`,
-		"LatestImageTest-"+uuid.NewString(),
-		"rtsp://example.invalid/"+uuid.NewString(),
-	).Scan(&cameraID)
-	if err != nil {
-		t.Fatalf("create test camera: %v", err)
-	}
-
-	t.Cleanup(func() {
-		if _, err := db.pool.Exec(
-			context.Background(),
-			`DELETE FROM images WHERE camera_id = $1`,
-			cameraID,
-		); err != nil {
-			t.Errorf("delete test images: %v", err)
-		}
-
-		if _, err := db.pool.Exec(
-			context.Background(),
-			`DELETE FROM cameras WHERE camera_id = $1`,
-			cameraID,
-		); err != nil {
-			t.Errorf("delete test camera: %v", err)
-		}
-	})
-
-	return cameraID
-}
-
 func registerTestCleanup(t *testing.T, db *Database, prefix string) {
 	t.Helper()
 

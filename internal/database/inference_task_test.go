@@ -14,7 +14,7 @@ import (
 
 func TestCreateInferenceTask(t *testing.T) {
 	db := newInferenceTaskTestDB(t)
-	prefix := uuid.NewString()
+	prefix := "create-task-test-" + uuid.NewString()
 	registerTestCleanup(t, db, prefix)
 	task := createInferenceTaskTestFixture(t, db, prefix)
 
@@ -60,7 +60,7 @@ func TestCreateInferenceTask(t *testing.T) {
 func TestGetInferenceTask(t *testing.T) {
 	db := newInferenceTaskTestDB(t)
 
-	prefix := uuid.NewString()
+	prefix := "get-task-test-" + uuid.NewString()
 	registerTestCleanup(t, db, prefix)
 
 	fixture := createInferenceTaskTestFixture(t, db, prefix)
@@ -139,7 +139,7 @@ func TestGetInferenceTaskNotFound(t *testing.T) {
 func TestUpdateInferenceTaskStatus(t *testing.T) {
 	db := newInferenceTaskTestDB(t)
 
-	prefix := uuid.NewString()
+	prefix := "update-task-test-" + uuid.NewString()
 	registerTestCleanup(t, db, prefix)
 
 	fixture := createInferenceTaskTestFixture(t, db, prefix)
@@ -258,7 +258,7 @@ func TestUpdateInferenceTaskStatusInvalid(t *testing.T) {
 
 func TestUpdateInferenceTaskRetryCount(t *testing.T) {
 	db := newInferenceTaskTestDB(t)
-	prefix := uuid.NewString()
+	prefix := "update-task-retry-count-test-" + uuid.NewString()
 	registerTestCleanup(t, db, prefix)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

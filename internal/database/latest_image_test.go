@@ -12,10 +12,12 @@ import (
 
 func TestGetLatestAvailableImageByCameraID(t *testing.T) {
 	db := newInferenceTaskTestDB(t)
-	ctx := context.Background()
 
-	prefix := uuid.NewString()
+	prefix := "latest-image-test-" + uuid.NewString()
 	registerTestCleanup(t, db, prefix)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 
 	cameraID := createTestCamera(t, db, prefix+"-Camera")
 	otherCameraID := createTestCamera(t, db, prefix+"-OtherCamera")
@@ -71,7 +73,7 @@ func TestGetLatestAvailableImageByCameraID(t *testing.T) {
 		err := db.CreateImage(
 			ctx,
 			testImage.imageID,
-			"frames/"+testImage.imageID+".png",
+			prefix+testImage.imageID+".png",
 			testImage.cameraID,
 			testImage.capturedAt,
 		)
@@ -93,33 +95,21 @@ func TestGetLatestAvailableImageByCameraID(t *testing.T) {
 	}
 
 	if image.ImageID != expectedLatestTieID {
-		t.Errorf(
-			"expected image ID %q, got %q",
-			expectedLatestTieID,
-			image.ImageID,
-		)
+		t.Errorf("expected image ID %q, got %q", expectedLatestTieID, image.ImageID)
 	}
 
 	if image.CameraID != cameraID {
 		t.Errorf("expected camera ID %q, got %q", cameraID, image.CameraID)
 	}
 
-	expectedReference := "frames/" + expectedLatestTieID + ".png"
+	expectedReference := prefix + expectedLatestTieID + ".png"
 	if image.ImageReference != expectedReference {
-		t.Errorf(
-			"expected image reference %q, got %q",
-			expectedReference,
-			image.ImageReference,
-		)
+		t.Errorf("expected image reference %q, got %q", expectedReference, image.ImageReference)
 	}
 
 	expectedCapturedAt := baseTime.Add(time.Minute)
 	if !image.CapturedAt.Equal(expectedCapturedAt) {
-		t.Errorf(
-			"expected captured_at %v, got %v",
-			expectedCapturedAt,
-			image.CapturedAt,
-		)
+		t.Errorf("expected captured_at %v, got %v", expectedCapturedAt, image.CapturedAt)
 	}
 
 	if !image.FileAvailable {
@@ -129,30 +119,23 @@ func TestGetLatestAvailableImageByCameraID(t *testing.T) {
 
 func TestGetLatestAvailableImageByCameraIDNoRows(t *testing.T) {
 	db := newInferenceTaskTestDB(t)
-	ctx := context.Background()
 
-	cameraID := createLatestImageTestCamera(t, db)
+	prefix := "latest-image-empty-test-" + uuid.NewString()
+	registerTestCleanup(t, db, prefix)
 
-	imageID := uuid.NewString()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	cameraID := createTestCamera(t, db, prefix+"-Camera")
+
 	capturedAt := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	imageID := createTestImage(t, db, prefix, cameraID, capturedAt)
 
-	err := db.CreateImage(
-		ctx,
-		imageID,
-		"frames/"+imageID+".png",
-		cameraID,
-		capturedAt,
-	)
-	if err != nil {
-		t.Fatalf("create test image: %v", err)
-	}
-
-	err = db.MarkImageUnavailable(ctx, imageID)
-	if err != nil {
+	if err := db.MarkImageUnavailable(ctx, imageID); err != nil {
 		t.Fatalf("mark image unavailable: %v", err)
 	}
 
-	_, err = db.GetLatestAvailableImageByCameraID(ctx, cameraID)
+	_, err := db.GetLatestAvailableImageByCameraID(ctx, cameraID)
 	if !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatalf("expected pgx.ErrNoRows, got %v", err)
 	}
