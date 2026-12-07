@@ -238,7 +238,6 @@ The Inference Engine implements a contract; it does not implement VISP. It must 
 - [x] Implement the database operations required to create inference tasks.
 - [x] Enforce the unique relationship between an image and a CameraSubscription.
 - [x] Implement task retrieval and status updates.
-- [x] Implement retry-count management.
 - [x] Implement database operations required to persist inference results and detections.
 - [x] Ensure task and result updates can be performed safely and consistently.
 - [x] Add automated database tests for inference task and result operations.
@@ -306,6 +305,7 @@ RabbitMQ job publishing is intentionally outside this milestone and is addressed
 - Pending tasks remain identifiable through their persisted status and the existing status/creation-time database index.
 - Dispatch processes tasks sequentially. A failure stops the current dispatch operation; tasks already submitted remain submitted, while subsequent tasks remain pending.
 - Scheduling and dispatch errors are logged without rejecting an image that has already been successfully persisted.
+- Pending tasks remain identifiable through their persisted status and the existing status/creation-time database index. Automatic redispatch and recovery of pending tasks are not implemented.
 
 **Initial Queue Configuration:**
 
@@ -326,7 +326,7 @@ RabbitMQ job publishing is intentionally outside this milestone and is addressed
 - Frame-reception integration test covering scheduling, dispatch, RabbitMQ delivery, and task submission.
 - Full project test suite: `go test ./...` passed.
 
-Retry, recovery, and handling of uncertain publication outcomes are addressed in Milestone 6G.
+Automatic retry and recovery are deferred to Punch Item 5. The initial implementation does not automatically redispatch pending tasks or resolve uncertain publication outcomes.
 
 ### 6F – Inference Result Reception and Persistence
 
@@ -371,14 +371,14 @@ Retry, recovery, and handling of uncertain publication outcomes are addressed in
 - Sentinel result verification confirming the consumer progresses beyond the duplicate delivery and continues processing subsequent messages.
 - Full project test suite: `go test ./...` passed.
 
-**Milestone 6F is complete.** Retry policies, task timeouts, recovery of interrupted processing, and terminal failure handling remain in Milestone 6G.
+**Milestone 6F is complete.** Result reception, validation, persistence, and message acknowledgement behaviour are implemented and verified. Failed inference results are handled in Milestone 6G.
 
-### 6G – Failure Handling and Recovery
+### 6G – Failure Handling
 
 - [x] Handle unsuccessful inference results reported by the Engine.
-- [x] Read optional failure details from the RabbitMQ failure_reason header.
+- [x] Read optional failure details from the RabbitMQ `failure_reason` header.
 - [x] Log the failed task ID and failure reason.
-- [x] Mark the corresponding inference task as failed.
+- [x] Mark the corresponding inference task as `failed`.
 - [x] Acknowledge failed result messages after successfully updating the task.
 - [x] Preserve existing successful-result handling.
 - [x] Preserve RabbitMQ redelivery behaviour when result processing fails before acknowledgement.
@@ -386,13 +386,23 @@ Retry, recovery, and handling of uncertain publication outcomes are addressed in
 
 **Status: Complete — December 3, 2026**
 
-Scope decisions:
+**Implementation Notes:**
+
+- When the Engine reports an unsuccessful inference result, the Server reads the optional `failure_reason` RabbitMQ header.
+- The Server logs the task ID and failure reason.
+- The corresponding inference task is marked as `failed`.
+- The RabbitMQ message is acknowledged after the failure has been successfully handled.
+- If processing fails before acknowledgement, RabbitMQ retains its normal unacknowledged-message redelivery behaviour.
+
+**Scope Decisions:**
+
 - No automatic retries.
 - No retry counters or retry-related database migrations.
 - No retry intervals or scheduling.
 - No inference task timeout detection.
-- No automatic recovery or redispatch of pending/failed tasks.
+- No automatic recovery or redispatch of pending or failed tasks.
 - No comprehensive distributed failure-recovery mechanisms.
+
 Deferred: See Punch Item 5 — Inference Task Retry and Automatic Recovery.
 
 ### 6H – Inference Workflow Integration Testing
@@ -410,26 +420,27 @@ Deferred: See Punch Item 5 — Inference Task Retry and Automatic Recovery.
 **Verification Notes:**
 
 - The end-to-end workflow was verified using the VISP Server and a separate deterministic Banana Engine test process.
+- The Banana Engine consumed inference jobs from the model-specific RabbitMQ queue and published deterministic successful results, including results containing zero detections.
 - The integration exercised image reception and storage, inference task scheduling, RabbitMQ job dispatch, result publication, result consumption, and PostgreSQL persistence.
-- The Banana Engine served as an integration test process. Production image retrieval and computer vision model execution remain part of Milestone 7.
-
-**Documentation:** See the separate `VISP Milestone 6H – End-to-End Integration Verification` document for the detailed procedure and results.
+- The Banana Engine was an integration test harness, not the production Inference Engine.
+- The Banana Engine did not retrieve images from S3-compatible File Storage, load a computer vision model, or perform actual image inference.
+- Production image retrieval and computer vision model execution remain part of Milestone 7.
 
 ### Milestone 6 Completion Criteria
 
 - [x] The Server independently schedules inference according to active CameraSubscription schedules.
 - [x] The Server selects eligible images based on `max_image_age`.
 - [x] Inference jobs are dispatched asynchronously through RabbitMQ.
-- [x] The Inference Engine operates as a separate process and communicates through the defined messaging and storage interfaces.
+- [x] The messaging contracts support communication with an independently executable Inference Engine.
 - [x] The Server receives, validates, and persists inference results and detections.
 - [x] Task lifecycle transitions and unsuccessful inference results are handled.
 - [x] Duplicate task and result handling are implemented.
-- [x] The end-to-end Server and separate Engine integration workflow is verified.
+- [x] The Server and separate Banana Engine integration workflow is verified.
 - [x] Automated project tests pass.
 
 **Documentation:** The Milestone 6 implementation decisions and integration behaviour are recorded in this milestone. The formal interfaces and integration contracts between the VISP Server, RabbitMQ, Inference Engine, and S3-compatible File Storage will be consolidated into the architecture and API documentation in a subsequent documentation pass.
 
-**Outcome:** The initial Server-managed inference workflow is implemented and verified
+**Outcome:** The initial Server-managed inference workflow is implemented and verified using a separate deterministic messaging test process. Production Inference Engine implementation and integration remain part of Milestone 7.
 
 ## Milestone 7 – Inference Engine
 
