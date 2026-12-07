@@ -72,21 +72,6 @@ func TestCreateInferenceResult(t *testing.T) {
 		t.Errorf("expected detection count %d, got %d", len(detections), created.DetectionCount)
 	}
 
-	t.Cleanup(func() {
-		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cleanupCancel()
-
-		_, err := db.pool.Exec(cleanupCtx, ` DELETE FROM detections WHERE result_id = $1 `, created.ResultID)
-		if err != nil {
-			t.Errorf("delete detections: %v", err)
-		}
-
-		_, err = db.pool.Exec(cleanupCtx, ` DELETE FROM inference_results WHERE result_id = $1 `, created.ResultID)
-		if err != nil {
-			t.Errorf("delete inference result: %v", err)
-		}
-	})
-
 	var (
 		status             string
 		completedAt        time.Time
@@ -185,16 +170,6 @@ func TestCreateInferenceResultWithoutDetections(t *testing.T) {
 	if created.DetectionCount != 0 {
 		t.Errorf("expected detection count 0, got %d", created.DetectionCount)
 	}
-
-	t.Cleanup(func() {
-		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cleanupCancel()
-
-		_, err := db.pool.Exec(cleanupCtx, ` DELETE FROM inference_results WHERE result_id = $1 `, created.ResultID)
-		if err != nil {
-			t.Errorf("delete inference result: %v", err)
-		}
-	})
 
 	var (
 		detectionCount          int
