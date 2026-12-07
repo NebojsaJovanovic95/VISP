@@ -6,7 +6,7 @@ This document defines the message contracts exchanged between the VISP Server an
 
 The Server publishes inference jobs for processing. The Inference Engine consumes those jobs, retrieves the referenced image from File Storage, executes the requested model, and publishes an inference result.
 
-The Server is responsible for task creation, scheduling, and result persistence. The Inference Engine is responsible for executing inference and reporting its result.
+The Server is responsible for inference task creation, scheduling, job dispatch, and result persistence. The Inference Engine is responsible for executing inference and reporting its outcome.
 
 Messages use JSON serialization.
 
@@ -34,6 +34,16 @@ An inference job instructs the Inference Engine to execute a particular model ag
 | `model_id` | string | Yes | Identifier of the model to execute. |
 | `image_reference` | string | Yes | Reference to the image in File Storage. |
 
+### AMQP Properties
+
+| Property | Value | Description |
+|---|---|---|
+| `ContentType` | `application/json` | Identifies the message payload format. |
+| `DeliveryMode` | Persistent | Requests persistent message delivery. |
+| `CorrelationId` | `task_id` | Identifies the inference task associated with the message. |
+
+The Server enables publisher confirmations and waits for broker confirmation before considering a job successfully published.
+
 ### Behaviour
 
 - The Server creates and persists the inference task before publishing the job.
@@ -41,6 +51,7 @@ An inference job instructs the Inference Engine to execute a particular model ag
 - The `model_id` identifies the requested model. Resolving this identifier to a model artifact is the responsibility of the Inference Engine implementation.
 - The `image_reference` identifies the stored image. The Inference Engine retrieves the image directly from File Storage.
 - The Inference Engine does not access the VISP database or Server API.
+- The Inference Engine must preserve the original `task_id` when reporting the result.
 
 ## 3. Inference Result
 
@@ -49,6 +60,8 @@ An inference job instructs the Inference Engine to execute a particular model ag
 An inference result reports the outcome of processing an inference job.
 
 ### Payload
+
+A successful inference result:
 
 ```json
 {
@@ -70,17 +83,40 @@ An inference result reports the outcome of processing an inference job.
 }
 ```
 
+A failed inference result:
+
+```json
+{
+  "task_id": "task-123",
+  "status": "failed",
+  "completed_at": "2026-11-30T20:00:00Z",
+  "processing_duration": 420000000,
+  "detections": []
+}
+```
+
 ### Fields
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `task_id` | string | Yes | Identifier of the inference task being reported. Must match the task ID of the original job. |
-| `status` | string | Yes | Outcome status of the inference operation. |
-| `completed_at` | string | Yes | Completion timestamp in RFC 3339 format, expressed in UTC. |
+| `task_id` | string | Yes | Identifier of the inference task being reported. Must match the original job's task ID. |
+| `status` | string | Yes | Outcome of the inference operation. Supported values are `completed` and `failed`. |
+| `completed_at` | string | Yes | Timestamp associated with completion of the inference operation, serialized using the Go `time.Time` JSON representation. |
 | `processing_duration` | integer | Yes | Elapsed inference processing time, expressed in nanoseconds. |
-| `detections` | array | Yes | Collection of detections produced by inference. May be empty when no objects are detected. |
+| `detections` | array | Yes | Collection of detections produced by inference. May be empty. |
 
-## Processing Duration
+### Result Status
+
+Only two result statuses are supported:
+
+| Status | Description |
+|---|---|
+| `completed` | Inference execution completed successfully. The Server persists the result and its detections. |
+| `failed` | Inference execution was unsuccessful. The Server marks the corresponding inference task as failed. |
+
+These values describe the inference outcome. They are distinct from the Server's inference task lifecycle statuses.
+
+### Processing Duration
 
 `processing_duration` represents the elapsed time spent processing the inference job.
 
@@ -89,9 +125,9 @@ An inference result reports the outcome of processing an inference job.
 - Required: yes
 - Example: `420000000` (420 milliseconds)
 
-The duration is measured by the Inference Engine and represents the time spent executing the inference operation. It is not the message delivery time or the total time the task spent waiting in the queue.
+The duration represents inference processing time, not message delivery time or the total time the task spent waiting in the queue.
 
-The Go implementation uses `time.Duration`. The JSON representation is an integer number of nanoseconds.
+The Go implementation uses `time.Duration`. Its JSON representation is an integer number of nanoseconds.
 
 ### Detection Object
 
@@ -109,16 +145,30 @@ Each entry in `detections` represents an object detected in the image.
 
 Bounding box coordinates and dimensions are normalized relative to the image dimensions. The origin `(0, 0)` is the top-left corner of the image.
 
+An empty `detections` array is valid and represents an inference operation that completed without detecting any objects.
+
+### Failure Reason
+
+A failed inference result may include an optional AMQP message header:
+
+| Header | Type | Required | Description |
+|---|---|---|---|
+| `failure_reason` | string | No | Describes why inference failed. |
+
+The failure reason is transmitted as an AMQP header, not as a field in the JSON payload.
+
+If the header is absent or empty, the Server records the failure using the default reason `unspecified inference failure`.
+
 ## 4. Task Correlation
 
 The `task_id` is the application-level identifier used to correlate inference jobs and results.
 
 - The Server assigns the task ID when creating the persistent inference task.
-- The Server includes the task ID in the inference job.
+- The Server includes the task ID in the inference job payload.
+- The job's AMQP `CorrelationId` is set to the same task ID.
 - The Inference Engine preserves the task ID when producing the result.
-- The Server uses the returned task ID to identify and update the corresponding inference task.
-
-The AMQP `CorrelationId` property is set to the same `task_id` on both the inference job and inference result messages.
+- The result's AMQP `CorrelationId` must match the task ID in its JSON payload.
+- The Server validates that the result's `task_id` and AMQP `CorrelationId` are both present and match.
 
 The task ID remains in the JSON payload as well as the AMQP message property.
 
@@ -136,12 +186,12 @@ The initial topology uses separate exchanges and queues for inference jobs and r
 |---|---|
 | Exchange | `visp.inference.jobs` |
 | Exchange type | Direct |
-| Queue | Model-specific queue |
+| Queue | `visp.inference.jobs.<model_id>` |
 | Routing key | `model_id` |
 
 The VISP Server publishes inference jobs to the `visp.inference.jobs` exchange.
 
-The routing key is the job's `model_id`. Each model has an associated queue bound to the exchange using its model identifier as the routing key.
+The routing key is the job's `model_id`. Each model has an associated durable queue bound to the exchange using its model identifier as the routing key.
 
 An Inference Engine consumes jobs from the queue associated with the model it is responsible for.
 
@@ -158,24 +208,83 @@ Multiple Server instances can publish jobs to the same job exchange.
 | Queue | `visp.inference.results` |
 | Routing key | `inference.result` |
 
-The Inference Engine publishes results to the shared `visp.inference.results` exchange.
+The Inference Engine publishes results to the `visp.inference.results` exchange.
 
 Results are routed to the shared result queue, which is consumed by the VISP Server.
 
 The result is correlated to its original task using `task_id` and the AMQP `CorrelationId`.
 
-The initial implementation may use a single Server instance to publish jobs and consume results. The topology does not require result delivery to remain tied to the Server instance that originally published a job.
+The topology does not require result delivery to remain tied to the Server instance that originally published a job. The initial implementation uses a shared result queue.
 
-### 5.3 Durability
+### 5.3 Durability and Acknowledgements
 
-The initial exchanges and queues are durable so that their definitions survive RabbitMQ broker restarts.
+The exchanges and queues are durable so their definitions survive RabbitMQ broker restarts.
 
-Message persistence and delivery acknowledgement behaviour are addressed by the messaging implementation.
+Inference job messages are published as persistent messages.
 
-## 6. Contract Boundaries
+The Server consumes inference results with automatic acknowledgement disabled. It acknowledges or rejects each result after handling it.
 
-These contracts define the application-level JSON payloads and the initial RabbitMQ routing topology used between the Server and Inference Engine.
+## 6. Result Handling
 
-RabbitMQ delivery guarantees, acknowledgement and rejection behaviour, retry policies, and failure recovery are defined separately as part of the messaging implementation.
+The Server validates incoming result messages before processing them.
 
-The contracts do not expose VISP database schemas to the Inference Engine. The Engine operates using the information provided in the job message and its access to File Storage.
+### 6.1 Validation
+
+The Server rejects a result without requeueing it when:
+
+- The JSON payload cannot be decoded.
+- The `task_id` is missing.
+- The AMQP `CorrelationId` is missing.
+- The `task_id` does not match the AMQP `CorrelationId`.
+- The result status is unsupported.
+
+Only `completed` and `failed` result statuses are supported.
+
+### 6.2 Successful Results
+
+For a result with status `completed`:
+
+1. The Server persists the inference result and its detections.
+2. The associated inference task is marked `completed`.
+3. The Server acknowledges the RabbitMQ message after successful persistence.
+
+An empty detections array is valid.
+
+If a result for the same task has already been persisted, the Server treats it as a duplicate, logs it, and acknowledges the message.
+
+### 6.3 Failed Results
+
+For a result with status `failed`:
+
+1. The Server reads the optional `failure_reason` header.
+2. The Server logs the inference failure.
+3. The associated inference task is marked `failed`.
+4. The Server acknowledges the RabbitMQ message after the database update succeeds.
+
+No inference result or detections are persisted for a failed result.
+
+### 6.4 Processing Errors
+
+If the Server cannot persist a successful result or update a failed task, it does not acknowledge the message.
+
+The consumer exits with an error, allowing RabbitMQ to redeliver the unacknowledged message when the consumer channel or connection closes.
+
+Invalid messages and unsupported statuses are rejected without requeueing.
+
+The initial implementation does not include application-level retry or automatic recovery policies.
+
+## 7. Contract Boundaries
+
+This document defines the application-level JSON payloads, AMQP message properties, RabbitMQ routing topology, and result-handling behaviour exchanged between the VISP Server and Inference Engine.
+
+The contract does not define:
+
+- How the Inference Engine loads or manages model artifacts.
+- How `model_id` is resolved to a model implementation.
+- How images are downloaded, decoded, or prepared for inference.
+- Which inference framework or hardware acceleration is used.
+- How the inference operation itself is implemented.
+
+These are responsibilities of the Inference Engine implementation.
+
+The contract does not expose VISP database schemas to the Inference Engine. The Engine operates using the information provided in the job message and its access to File Storage.

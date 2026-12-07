@@ -26,19 +26,33 @@ Coordinates platform operations, manages requests, and provides access to platfo
 
 Responsibilities:
 - Expose interfaces for camera acquisition, applications, administrators, and external clients.
-- Manage cameras, subscriptions, and application configurations.
+- Manage cameras, models, subscriptions, and camera-subscription assignments.
 - Receive and validate incoming frames and requests.
-- Determine which subscriptions and inference models apply to acquired frames.
-- Create and dispatch inference jobs through the Messaging System.
-- Manage inference job lifecycles, including submission, completion, failure, and retries.
+- Store acquired images and their metadata.
+- Evaluate inference schedules for active CameraSubscription assignments.
+- Select eligible images and create inference tasks.
+- Dispatch inference jobs through the Messaging System.
+- Manage inference task lifecycles, including submission, completion, and failure.
 - Receive and process inference results.
-- Coordinate the persistence of inference metadata and associated images.
+- Coordinate the persistence of inference metadata and associated detections.
 - Manage component health and operational status.
 - Provide access to historical inference data and associated images.
 
-The VISP Server manages inference scheduling independently of image acquisition. It evaluates active CameraSubscription schedules, selects eligible images, and creates inference tasks when the applicable conditions are met.
+The VISP Server handles orchestration and management operations independently of the computational workload performed by Inference Engines.
 
-Image eligibility is determined using the maximum acceptable image age configured by the associated Subscription. The Server also prevents the same image from being processed more than once by the same CameraSubscription assignment.
+The VISP Server manages inference scheduling independently of image acquisition. Scheduling is event-driven: it is triggered after a newly acquired image has been successfully stored and its metadata has been persisted in PostgreSQL. A separate periodic inference scheduler is not used in the initial release.
+
+For each received image, the Server evaluates only the active CameraSubscription assignments associated with the camera that submitted the image. Camera Acquisition does not determine which subscriptions require inference or which models should process an image.
+
+The Server evaluates each assignment's inference schedule and maximum acceptable image age. It selects the latest available image for the camera and checks its eligibility independently for each assignment. A particular image may be used by multiple CameraSubscription assignments, but it must not generate more than one task for the same assignment.
+
+Scheduling configuration and state are retrieved from PostgreSQL, which remains the source of truth. No application-level scheduling cache is used in the initial release.
+
+The Server creates an InferenceTask when an assignment is due and the selected image is eligible. Each task stores snapshots of the Subscription and Model configuration that applied when the task was created.
+
+New tasks are dispatched through the Messaging System. A task is marked submitted only after the job publisher receives a publisher confirmation. A publication failure does not result in the task being marked submitted.
+
+The Server does not implement an application-level retry policy or automatic retry scheduling in the initial release. It records inference failures and updates the corresponding task to failed.
 
 ### 1.3. Inference Engine
 
@@ -55,16 +69,44 @@ Inference Engines are independent of the VISP Server and can be scaled separatel
 
 ### 1.4. Messaging System
 
-Facilitates asynchronous communication between the VISP Server and Inference Engines.
+Facilitates asynchronous communication between the VISP Server and Inference Engines through RabbitMQ.
 
 Responsibilities:
 - Accept inference jobs submitted by the VISP Server.
+- Route jobs to queues associated with the requested model.
 - Make jobs available to compatible Inference Engines.
-- Support asynchronous processing and decouple job submission from execution.
 - Return inference results to the VISP Server.
-- Retain jobs until an appropriate Inference Engine is available to process them.
+- Support message acknowledgement and rejection.
+- Retain unacknowledged messages for redelivery according to RabbitMQ delivery behaviour.
 
-The Messaging System transports jobs and results. Decisions about which processing tasks are required remain the responsibility of the VISP Server.
+The Messaging System transports jobs and results. Decisions about which processing tasks are required, task lifecycle management, and persistence remain the responsibility of the VISP Server.
+
+The initial messaging topology uses separate exchanges for inference jobs and inference results.
+
+**Inference jobs**
+
+- Direct exchange: `visp.inference.jobs`
+- Routing key: `model_id`
+- Durable model-specific queue: `visp.inference.jobs.<model_id>`
+- Message content type: `application/json`
+- Message delivery mode: persistent
+- AMQP correlation ID: the corresponding `task_id`
+
+The model identifier is used to route jobs to a compatible Inference Engine. It is distinct from `model_reference`, which identifies the model artifact in the Model configuration.
+
+**Inference results**
+
+- Direct exchange: `visp.inference.results`
+- Routing key: `inference.result`
+- Shared durable queue: `visp.inference.results`
+- Message content type: `application/json`
+- AMQP correlation ID: the corresponding `task_id`
+
+The result queue is shared by the VISP Server's result consumer. The result payload's `task_id` and the AMQP correlation ID must both be present and must match.
+
+RabbitMQ publisher confirmations are used when publishing jobs and results. A publisher confirmation indicates that RabbitMQ accepted the publication; it does not, by itself, prove that a message was routed to a queue.
+
+Message acknowledgement is performed by the consuming component only after its required processing has succeeded. An unacknowledged message may be redelivered by RabbitMQ when its channel or connection is closed.
 
 ### 1.5. Database
 
@@ -103,19 +145,34 @@ The Database stores references to stored objects rather than the actual image da
 2. Camera Acquisition establishes and maintains an RTSP connection to each registered camera.
 3. The video stream is received and decoded into individual frames.
 4. Camera Acquisition extracts frames according to the configured acquisition interval and submits them to the VISP Server with the camera identifier and capture metadata.
-5. The VISP Server stores the received image and its associated metadata.
-6. The VISP Server evaluates the inference schedules of active CameraSubscription assignments associated with the camera.
-7. When a subscription is due, the VISP Server identifies the latest available image and checks whether it meets the subscription's maximum acceptable image age.
-8. If the image is eligible and has not already been processed by that CameraSubscription, the VISP Server creates an InferenceTask.
-9. The VISP Server submits the inference job to the Messaging System, including the task identifier, model reference, image reference, and associated metadata.
-10. An Inference Engine consumes the job, retrieves the image from File Storage, and executes the specified model.
-11. The Inference Engine publishes the inference result through the Messaging System.
-12. The VISP Server consumes the result, updates the task lifecycle, and coordinates the persistence of the result and associated detections.
-13. The result and associated data become available through the VISP Server for retrieval by external applications.
+5. The VISP Server validates the incoming image and metadata, stores the image in File Storage, and persists the corresponding Image record in PostgreSQL.
+6. After successful image persistence, the Server triggers inference scheduling for the camera that submitted the image.
+7. The Server retrieves the active CameraSubscription assignments associated with that camera, together with their Subscription and Model configuration and the creation time of each assignment's latest inference task.
+8. The Server retrieves the latest available image for the camera. An available image is one whose `file_available` value is `TRUE`. The most recent `captured_at` timestamp determines which image is selected; the image identifier provides deterministic ordering when capture timestamps are equal.
+9. For each active CameraSubscription assignment, the Server evaluates whether its inference schedule is due and whether the selected image satisfies its `max_image_age`.
+10. If the assignment is due and the image is eligible, the Server creates a pending InferenceTask containing the applicable Subscription and Model configuration snapshots.
+11. The Server dispatches each newly created task by publishing an inference job to the Messaging System.
+12. The Messaging System routes the job using its `model_id`. A compatible Inference Engine consumes the job, retrieves the image directly from File Storage using `image_reference`, and executes the specified model.
+13. The Inference Engine publishes an inference result through the Messaging System.
+14. The VISP Server consumes the result, validates its task correlation, and handles the reported outcome.
+15. For a completed inference, the Server persists the InferenceResult and its Detection records and marks the corresponding InferenceTask as `completed`. For a failed inference, the Server records the failure and marks the task as `failed`.
+16. The result and associated data become available through the VISP Server for retrieval by external applications.
 
-If no eligible image is available when a subscription becomes due, the VISP Server waits for a newer image rather than submitting an image that exceeds the subscription's maximum acceptable age or reusing an image already processed by that assignment.
+Inference scheduling is evaluated independently for each active CameraSubscription assignment. A single acquired image may therefore generate multiple inference tasks when multiple assignments are due and the image satisfies their respective age limits.
 
-A single acquired frame may generate multiple inference jobs when multiple subscriptions require different models or processing tasks.
+The inference schedule is an interval-based configuration in the initial release. Its reference time is the creation time of the latest task for the corresponding CameraSubscription, regardless of that task's lifecycle status. The interval represents the minimum time between task creations, not the time between inference completions. An assignment without a previous task is immediately due.
+
+A `NULL` `max_image_age` means that no maximum image age is applied. When a maximum age is configured, the image is eligible only when:
+
+`CurrentTime - ImageCapturedAt <= MaxImageAge`
+
+The same image may be used by different CameraSubscription assignments. The database enforces that the same image cannot generate duplicate tasks for the same assignment through a unique constraint on `(image_id, camera_subscription_id)`.
+
+If an assignment is not yet due, it is skipped. If it is due but the selected image is too old, it does not receive a task. The assignment is evaluated again when another image from its camera is received.
+
+If no active assignments or no available images exist, scheduling ends without creating tasks. An error evaluating one assignment does not prevent the Server from evaluating other assignments.
+
+The image-reception request is considered successful once the image and its metadata have been persisted. The Server returns HTTP `201 Created` even if subsequent scheduling or job dispatch encounters an error. Such errors are logged and do not undo successful image reception.
 
 ### 2.2. VISP Query
 
@@ -211,15 +268,28 @@ Proposed attributes:
 - `inference_schedule` – Defines when or how frequently inference is performed.
 - `saving_policy` – Defines the image and inference data retention or saving behaviour associated with the subscription.
 - `status` – Determines whether the processing configuration is available for use.
-- `max_image_age` – Maximum acceptable age of an image when selected for inference processing.
+- `max_image_age` – Maximum acceptable age of an image when selected for inference processing. A `NULL` value means no age restriction.
 
 A Subscription is independent of a particular Camera. This allows the same processing configuration to be reused across multiple cameras.
 
 Subscription records should be deactivated or retired rather than physically deleted when historical records reference them.
 
-The inference schedule determines when a Subscription requires an image to be processed. The maximum image age determines how old that image is allowed to be when selected.
+The `inference_schedule` field is stored as JSONB. The initial release supports interval-based scheduling only. Its initial representation is:
 
-These settings are independent of the camera's acquisition interval. A Subscription may use the latest available image if it satisfies the maximum image age requirement.
+```json
+{
+  "type": "interval",
+  "interval": "30s"
+}
+```
+
+The VISP Server interprets and validates the schedule configuration. Other schedule types are not supported in the initial release.
+
+The inference schedule determines the minimum time between creation of inference tasks for a particular CameraSubscription assignment. The reference time is the `created_at` timestamp of the latest task for that assignment, regardless of task status. An assignment without a previous task is immediately due.
+
+The `max_image_age` setting determines how old an image may be when selected for inference. A `NULL` value means there is no age restriction. When a maximum age is configured, the image is eligible only when its age does not exceed that value.
+
+These settings are independent of the camera's acquisition interval. The acquisition interval determines how frequently Camera Acquisition extracts and submits images. The inference schedule determines when the Server creates processing tasks from available images.
 
 #### 3.2.4. CameraSubscription
 
@@ -280,30 +350,47 @@ Proposed attributes:
 - `image_id` – Foreign key referencing Image.
 - `camera_subscription_id` – Foreign key referencing CameraSubscription.
 - `model_id` – Foreign key referencing Model.
-- `subscription_snapshot` – JSON snapshot of the subscription configuration at task creation.
-- `model_snapshot` – JSON snapshot of the model metadata at task creation.
+- `subscription_snapshot` – JSON snapshot of the Subscription configuration at task creation.
+- `model_snapshot` – JSON snapshot of the Model metadata at task creation.
 - `status` – Current task lifecycle status.
-- `submitted_at` – Task submission timestamp.
-- `completed_at` – Task completion timestamp.
-- `retry_count` – Number of processing attempts.
+- `created_at` – Task creation timestamp.
+- `submitted_at` – Timestamp when the inference job was successfully published.
+- `completed_at` – Timestamp when the task reached a completed or failed terminal state.
 
 The task references the CameraSubscription that initiated processing and the Model used for inference.
 
 Although the Model and Subscription are already referenced through the configuration relationships, snapshots are retained on the task to preserve the exact configuration context at the time of processing.
 
-The model and subscription snapshots are captured when the task is created and must not be reconstructed from the current configuration records.
+The Model and Subscription snapshots are captured when the task is created and must not be reconstructed from the current configuration records.
 
-The Model foreign key is retained to support relational queries and maintain referential integrity. The model snapshot independently preserves historical metadata.
+The task lifecycle uses the following statuses:
+
+| Status | Meaning |
+|---|---|
+| `pending` | Task created and awaiting dispatch |
+| `submitted` | Inference job successfully published to RabbitMQ |
+| `completed` | Inference result successfully persisted |
+| `failed` | Task reached a terminal failure |
+
+A newly created task has the `pending` status. The Server changes the status to `submitted` only after successful job publication is confirmed by RabbitMQ. The `submitted_at` timestamp records that successful publication.
+
+A task becomes `completed` after the Server has successfully persisted the completed inference result and its detections. A task becomes `failed` when the Engine reports a failed inference outcome and the Server records that failure.
+
+Task lifecycle status is distinct from the inference outcome reported in an inference result message.
+
+The `created_at` timestamp is the scheduling reference for its CameraSubscription assignment. The latest task's creation time is used regardless of whether that task is pending, submitted, completed, or failed. `submitted_at` and `completed_at` are not used as scheduling reference timestamps.
 
 The CameraSubscription and Model foreign keys must use `ON DELETE RESTRICT` to prevent deletion of referenced configuration records. The Image foreign key must also protect historical task references.
 
-For a given CameraSubscription assignment, an image must not generate duplicate InferenceTasks. The VISP Server must enforce this constraint when creating tasks.
+For a given CameraSubscription assignment, an image must not generate duplicate InferenceTasks. The database enforces this using a unique constraint on `(image_id, camera_subscription_id)`.
 
 The same Image may nevertheless be referenced by multiple InferenceTasks when different CameraSubscription assignments require processing.
 
+The initial release does not implement application-level task retries, retry scheduling, or automatic retry recovery.
+
 #### 3.3.3. InferenceResult
 
-Represents the outcome returned by an Inference Engine after processing an InferenceTask.
+Represents a completed inference outcome returned by an Inference Engine after processing an InferenceTask.
 
 Proposed attributes:
 
@@ -315,15 +402,20 @@ Proposed attributes:
 - `detection_count` – Number of detections produced.
 - `result_metadata` – Optional JSON containing additional inference execution information.
 
-The result status is separate from the task status. Task status tracks the lifecycle of the processing request, while result status describes the outcome returned by the inference engine.
+The result status is separate from the task status. Task status tracks the lifecycle of the processing request, while result status describes the outcome reported by the Inference Engine.
+
+The Inference Engine reports one of two outcomes:
+
+- `completed` – Inference processing completed successfully.
+- `failed` – Inference processing did not complete successfully.
+
+Only completed inference outcomes are persisted as InferenceResult records. When the Engine reports `failed`, the VISP Server records the failure and marks the associated InferenceTask as `failed`; it does not persist an InferenceResult or Detection records for that failed outcome.
 
 A successful inference can produce zero or more detections. An empty detection collection represents a valid inference result when no objects are identified.
 
-The InferenceResult does not duplicate the model, subscription or camera snapshots. Its associated InferenceTask provides access to the relevant historical context.
-
 An InferenceTask produces at most one final InferenceResult. The task and result records must be retained consistently so that historical results do not become detached from their originating tasks.
 
-Retries, processing delays and other execution details may be recorded in result metadata or dedicated fields as their requirements become clearer.
+The result message includes the task identifier, inference outcome, completion timestamp, processing duration, and detections. The task identifier in the message must match the AMQP correlation ID.
 
 #### 3.3.4. Detection
 
@@ -710,17 +802,27 @@ The Messaging System is responsible for transporting jobs and results, while the
 
 Communication between the Messaging System and Inference Engines is asynchronous.
 
-Inference Engines consume available inference jobs from the Messaging System. Each job contains a unique task identifier, the required model reference, and the input image reference and associated metadata.
+Inference Engines consume inference jobs from model-specific queues. Each job contains a `task_id`, `model_id`, and `image_reference`.
 
-The Inference Engine retrieves the input image directly from File Storage and executes the specified model using its available processing resources.
+The Engine uses `model_id` to select the model compatible with the job. It retrieves the input image directly from File Storage using `image_reference` and executes the specified model using its available processing resources.
 
-Upon completion, the Inference Engine publishes the inference result to the Messaging System for retrieval by the VISP Server.
+The Inference Engine does not access the VISP Database or VISP Server API. It communicates with the platform through RabbitMQ and retrieves input images directly from File Storage. Its access to File Storage is read-only.
 
-Inference Engines report their health and operational status to the platform, allowing their availability and processing activity to be monitored.
+After processing, the Engine publishes an inference result to the direct exchange `visp.inference.results`, using the routing key `inference.result`. The result includes:
 
-The Messaging System distributes jobs to compatible Inference Engines and manages message delivery independently of the inference execution process.
+- `task_id` – Identifier of the task being processed.
+- `status` – `completed` or `failed`.
+- `completed_at` – Inference completion timestamp.
+- `processing_duration` – Processing duration in nanoseconds.
+- `detections` – Detection records produced by successful inference.
 
-The Inference Engine reports the outcome of each inference job, including successful completion or processing failure. The VISP Server remains responsible for managing task state, retry policies, and final task outcomes.
+Each detection includes `class_id`, `class_name`, `confidence`, `x_min`, `y_min`, `width`, and `height`. Bounding-box values use normalized image coordinates.
+
+The Engine sets the AMQP correlation ID to the same `task_id` included in the result payload. For failed outcomes, it may provide an optional `failure_reason` AMQP header.
+
+The Engine acknowledges an inference job only after the result publication has been confirmed. If result publication fails, the job remains unacknowledged so RabbitMQ can redeliver it.
+
+The Messaging System distributes jobs to compatible Inference Engines and manages message delivery independently of inference execution. The VISP Server remains responsible for interpreting results and managing task state.
 
 ### 5.5 VISP Server ↔ Database
 
@@ -792,7 +894,13 @@ It will facilitate the distribution of inference jobs to available workers and t
 
 RabbitMQ will provide message acknowledgement, delivery reliability, and support for multiple concurrent consumers.
 
-The VISP Server remains responsible for inference task lifecycle management, including retry policies, failure handling, and final task status.
+RabbitMQ will be used as the messaging system for asynchronous communication between the VISP Server and Inference Engines.
+
+It will facilitate the distribution of inference jobs to compatible workers and the delivery of inference results back to the VISP Server.
+
+RabbitMQ will provide durable exchanges and queues, persistent job messages, publisher confirmations, manual consumer acknowledgements, and message redelivery for unacknowledged deliveries.
+
+The VISP Server remains responsible for inference task lifecycle management, result persistence, and failure handling. The initial release does not implement an application-level retry policy or automatic retry scheduling. RabbitMQ redelivery of an unacknowledged message is distinct from an application-level inference retry policy.
 
 ### 6.5 File Storage
 

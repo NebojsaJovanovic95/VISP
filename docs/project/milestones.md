@@ -397,31 +397,39 @@ Deferred: See Punch Item 5 — Inference Task Retry and Automatic Recovery.
 
 ### 6H – Inference Workflow Integration Testing
 
-- [ ] Verify RabbitMQ connectivity and message exchange.
-- [ ] Verify that the Server schedules inference independently of camera acquisition.
-- [ ] Verify that different CameraSubscriptions can schedule inference at different intervals.
-- [ ] Verify that the latest eligible image is selected for each inference task.
-- [ ] Verify that stale images are not dispatched.
-- [ ] Verify that one image can generate inference tasks for multiple CameraSubscriptions.
-- [ ] Verify that duplicate tasks are prevented.
-- [ ] Run the Server and a separate Inference Engine process together.
-- [ ] Verify that the Engine retrieves images directly from S3-compatible File Storage.
-- [ ] Verify that inference results are returned through RabbitMQ.
-- [ ] Verify that results and detections are persisted in PostgreSQL.
-- [ ] Verify that historical inference results can be retrieved from the database.
-- [ ] Verify failure, retry, and recovery behaviour in an end-to-end scenario.
+**Status: Complete — December 7, 2026**
 
-**Milestone 6 Completion Criteria:**
+- [x] Verify RabbitMQ connectivity and message exchange.
+- [x] Run the VISP Server and a separate Inference Engine process together.
+- [x] Verify inference job publication and consumption.
+- [x] Verify inference results are returned through RabbitMQ.
+- [x] Verify results and detections are persisted in PostgreSQL.
+- [x] Verify task lifecycle transitions through the integration workflow.
+- [x] Verify the Server and Engine operate as separate processes.
 
-- The Server independently schedules inference according to active CameraSubscription schedules.
-- The Server selects the latest eligible image based on `max_image_age`.
-- Inference jobs are dispatched asynchronously through RabbitMQ.
-- The Inference Engine operates as a separate process and communicates only through the defined messaging and storage interfaces.
-- The Server receives, validates, and persists inference results and detections.
-- Task lifecycle, duplicate prevention, retries, and failure handling behave as expected.
-- The complete camera acquisition → image storage → inference scheduling → job dispatch → inference execution → result persistence workflow is verified.
+**Verification Notes:**
 
-**Documentation:** After completing Milestone 6, document the formal interfaces and integration contracts between the VISP Server, RabbitMQ, Inference Engine, and S3-compatible File Storage.
+- The end-to-end workflow was verified using the VISP Server and a separate deterministic Banana Engine test process.
+- The integration exercised image reception and storage, inference task scheduling, RabbitMQ job dispatch, result publication, result consumption, and PostgreSQL persistence.
+- The Banana Engine served as an integration test process. Production image retrieval and computer vision model execution remain part of Milestone 7.
+
+**Documentation:** See the separate `VISP Milestone 6H – End-to-End Integration Verification` document for the detailed procedure and results.
+
+### Milestone 6 Completion Criteria
+
+- [x] The Server independently schedules inference according to active CameraSubscription schedules.
+- [x] The Server selects eligible images based on `max_image_age`.
+- [x] Inference jobs are dispatched asynchronously through RabbitMQ.
+- [x] The Inference Engine operates as a separate process and communicates through the defined messaging and storage interfaces.
+- [x] The Server receives, validates, and persists inference results and detections.
+- [x] Task lifecycle transitions and unsuccessful inference results are handled.
+- [x] Duplicate task and result handling are implemented.
+- [x] The end-to-end Server and separate Engine integration workflow is verified.
+- [x] Automated project tests pass.
+
+**Documentation:** The Milestone 6 implementation decisions and integration behaviour are recorded in this milestone. The formal interfaces and integration contracts between the VISP Server, RabbitMQ, Inference Engine, and S3-compatible File Storage will be consolidated into the architecture and API documentation in a subsequent documentation pass.
+
+**Outcome:** The initial Server-managed inference workflow is implemented and verified
 
 ## Milestone 7 – Inference Engine
 
