@@ -171,6 +171,8 @@ func createTestTask(
 	imageID string,
 	cameraSubscriptionID string,
 	modelID string,
+	subscriptionSnapshot []byte,
+	modelSnapshot []byte,
 	status string,
 	createdAt time.Time,
 	submittedAt *time.Time,
@@ -196,12 +198,14 @@ func createTestTask(
 			created_at,
 			submitted_at
 		)
-		VALUES ($1, $2, $3, '{}'::jsonb, '{}'::jsonb, $4, $5, $6)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		RETURNING task_id::text
 	`,
 		imageID,
 		cameraSubscriptionID,
 		modelID,
+		subscriptionSnapshot,
+		modelSnapshot,
 		status,
 		createdAt,
 		submittedAtValue,

@@ -65,7 +65,7 @@ func TestGetInferenceTask(t *testing.T) {
 
 	fixture := createInferenceTaskTestFixture(t, db, prefix)
 
-	createdAt := time.Now()
+	createdAt := time.Now().Truncate(time.Microsecond)
 
 	taskID := createTestTask(
 		t,
@@ -73,6 +73,8 @@ func TestGetInferenceTask(t *testing.T) {
 		fixture.ImageID,
 		fixture.CameraSubscriptionID,
 		fixture.ModelID,
+		fixture.SubscriptionSnapshot,
+		fixture.ModelSnapshot,
 		InferenceTaskStatusPending,
 		createdAt,
 		nil,
@@ -147,16 +149,23 @@ func TestUpdateInferenceTaskStatus(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
+	createdAt := time.Now().Truncate(time.Microsecond)
+
 	taskID := createTestTask(
 		t,
 		db,
 		fixture.ImageID,
 		fixture.CameraSubscriptionID,
 		fixture.ModelID,
+		fixture.SubscriptionSnapshot,
+		fixture.ModelSnapshot,
 		InferenceTaskStatusPending,
-		time.Now(),
+		createdAt,
 		nil,
 	)
+
+	fixture.TaskID = taskID
+	fixture.CreatedAt = createdAt
 
 	tests := []struct {
 		name             string
@@ -266,16 +275,23 @@ func TestUpdateInferenceTaskRetryCount(t *testing.T) {
 
 	fixture := createInferenceTaskTestFixture(t, db, prefix)
 
+	createdAt := time.Now().Truncate(time.Microsecond)
+
 	taskID := createTestTask(
 		t,
 		db,
 		fixture.ImageID,
 		fixture.CameraSubscriptionID,
 		fixture.ModelID,
+		fixture.SubscriptionSnapshot,
+		fixture.ModelSnapshot,
 		InferenceTaskStatusPending,
-		time.Now(),
+		createdAt,
 		nil,
 	)
+
+	fixture.TaskID = taskID
+	fixture.CreatedAt = createdAt
 	// Record the retry count.
 	if err := db.UpdateInferenceTaskRetryCount(ctx, taskID, 3); err != nil {
 		t.Fatalf("update inference task retry count: %v", err)

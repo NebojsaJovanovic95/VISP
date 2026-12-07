@@ -19,16 +19,23 @@ func TestCreateInferenceResult(t *testing.T) {
 
 	fixture := createInferenceTaskTestFixture(t, db, prefix)
 
+	createdAt := time.Now().Truncate(time.Microsecond)
+
 	taskID := createTestTask(
 		t,
 		db,
 		fixture.ImageID,
 		fixture.CameraSubscriptionID,
 		fixture.ModelID,
+		fixture.SubscriptionSnapshot,
+		fixture.ModelSnapshot,
 		InferenceTaskStatusPending,
-		time.Now(),
+		createdAt,
 		nil,
 	)
+
+	fixture.TaskID = taskID
+	fixture.CreatedAt = createdAt
 
 	result := InferenceResult{
 		TaskID:             taskID,
@@ -140,16 +147,23 @@ func TestCreateInferenceResultWithoutDetections(t *testing.T) {
 
 	fixture := createInferenceTaskTestFixture(t, db, prefix)
 
+	createdAt := time.Now().Truncate(time.Microsecond)
+
 	taskID := createTestTask(
 		t,
 		db,
 		fixture.ImageID,
 		fixture.CameraSubscriptionID,
 		fixture.ModelID,
+		fixture.SubscriptionSnapshot,
+		fixture.ModelSnapshot,
 		InferenceTaskStatusPending,
-		time.Now(),
+		createdAt,
 		nil,
 	)
+
+	fixture.TaskID = taskID
+	fixture.CreatedAt = createdAt
 
 	result := InferenceResult{
 		TaskID:             taskID,
@@ -205,16 +219,23 @@ func TestCreateInferenceResultRollsBackOnDetectionFailure(t *testing.T) {
 
 	fixture := createInferenceTaskTestFixture(t, db, prefix)
 
+	createdAt := time.Now().Truncate(time.Microsecond)
+
 	taskID := createTestTask(
 		t,
 		db,
 		fixture.ImageID,
 		fixture.CameraSubscriptionID,
 		fixture.ModelID,
+		fixture.SubscriptionSnapshot,
+		fixture.ModelSnapshot,
 		InferenceTaskStatusPending,
-		time.Now(),
+		createdAt,
 		nil,
 	)
+
+	fixture.TaskID = taskID
+	fixture.CreatedAt = createdAt
 
 	result := InferenceResult{
 		TaskID:             taskID,
@@ -266,16 +287,23 @@ func TestCreateInferenceResultAndCompleteTask(t *testing.T) {
 
 	fixture := createInferenceTaskTestFixture(t, db, prefix)
 
+	createdAt := time.Now().Truncate(time.Microsecond)
+
 	taskID := createTestTask(
 		t,
 		db,
 		fixture.ImageID,
 		fixture.CameraSubscriptionID,
 		fixture.ModelID,
+		fixture.SubscriptionSnapshot,
+		fixture.ModelSnapshot,
 		InferenceTaskStatusPending,
-		time.Now(),
+		createdAt,
 		nil,
 	)
+
+	fixture.TaskID = taskID
+	fixture.CreatedAt = createdAt
 
 	result := InferenceResult{
 		TaskID:             taskID,
@@ -349,16 +377,23 @@ func TestCreateInferenceResultAndCompleteTaskDuplicate(t *testing.T) {
 
 	fixture := createInferenceTaskTestFixture(t, db, prefix)
 
+	createdAt := time.Now().Truncate(time.Microsecond)
+
 	taskID := createTestTask(
 		t,
 		db,
 		fixture.ImageID,
 		fixture.CameraSubscriptionID,
 		fixture.ModelID,
+		fixture.SubscriptionSnapshot,
+		fixture.ModelSnapshot,
 		InferenceTaskStatusPending,
-		time.Now(),
+		createdAt,
 		nil,
 	)
+
+	fixture.TaskID = taskID
+	fixture.CreatedAt = createdAt
 
 	firstResult := InferenceResult{
 		TaskID:             taskID,
@@ -490,16 +525,23 @@ func TestCreateInferenceResultAndCompleteTaskRollsBackOnTaskUpdateFailure(t *tes
 
 	fixture := createInferenceTaskTestFixture(t, db, prefix)
 
+	createdAt := time.Now().Truncate(time.Microsecond)
+
 	taskID := createTestTask(
 		t,
 		db,
 		fixture.ImageID,
 		fixture.CameraSubscriptionID,
 		fixture.ModelID,
+		fixture.SubscriptionSnapshot,
+		fixture.ModelSnapshot,
 		InferenceTaskStatusPending,
-		time.Now(),
+		createdAt,
 		nil,
 	)
+
+	fixture.TaskID = taskID
+	fixture.CreatedAt = createdAt
 
 	_, err := db.pool.Exec(ctx, `
 		CREATE OR REPLACE FUNCTION visp_test_fail_inference_task_update()
