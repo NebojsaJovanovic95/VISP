@@ -4,172 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"reflect"
 	"testing"
 	"time"
 
-	"github.com/NebojsaJovanovic95/VISP/internal/config"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
-
-func newInferenceTaskTestDB(t *testing.T) *Database {
-	t.Helper()
-
-	if os.Getenv("POSTGRES_PASSWORD") == "" {
-		t.Skip("PostgreSQL environment variables are not configured")
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	cfg, err := config.LoadServer()
-	if err != nil {
-		t.Fatalf("load configuration: %v", err)
-	}
-
-	db, err := New(ctx, cfg.Database)
-	if err != nil {
-		t.Fatalf("connect to database: %v", err)
-	}
-
-	t.Cleanup(db.Close)
-
-	return db
-}
-
-// createInferenceTaskTestFixture creates the records required to create an inference task.
-func createInferenceTaskTestFixture(t *testing.T, db *Database) InferenceTask {
-	t.Helper()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	suffix := uuid.NewString()
-
-	var cameraID, modelID, subscriptionID string
-	var cameraSubscriptionID, imageID string
-
-	err := db.pool.QueryRow(ctx, `
-		INSERT INTO cameras (
-			camera_name, rtsp_url, status, acquisition_interval
-		)
-		VALUES ($1, 'rtsp://localhost/test', 'active', '5 seconds')
-		RETURNING camera_id::text
-	`, "Test Camera "+suffix).Scan(&cameraID)
-	if err != nil {
-		t.Fatalf("create camera: %v", err)
-	}
-
-	err = db.pool.QueryRow(ctx, `
-		INSERT INTO models (
-			model_name, model_reference, model_type, version, status
-		)
-		VALUES ($1, $2, 'object_detection', '1.0', 'active')
-		RETURNING model_id::text
-	`, "Test Model "+suffix, "test-model-"+suffix).Scan(&modelID)
-	if err != nil {
-		t.Fatalf("create model: %v", err)
-	}
-
-	err = db.pool.QueryRow(ctx, `
-		INSERT INTO subscriptions (
-			subscription_name, model_id, inference_schedule, saving_policy, status
-		)
-		VALUES ($1, $2, '{}', '{}', 'active')
-		RETURNING subscription_id::text
-	`, "Test Subscription "+suffix, modelID).Scan(&subscriptionID)
-	if err != nil {
-		t.Fatalf("create subscription: %v", err)
-	}
-
-	err = db.pool.QueryRow(ctx, `
-		INSERT INTO camera_subscriptions (camera_id, subscription_id, status)
-		VALUES ($1, $2, 'active')
-		RETURNING camera_subscription_id::text
-	`, cameraID, subscriptionID).Scan(&cameraSubscriptionID)
-	if err != nil {
-		t.Fatalf("create camera subscription: %v", err)
-	}
-
-	err = db.pool.QueryRow(ctx, `
-		INSERT INTO images (
-			image_reference, camera_id, camera_snapshot, captured_at
-		)
-		VALUES ($1, $2, '{}', NOW())
-		RETURNING image_id::text
-	`, "test/"+suffix+".png", cameraID).Scan(&imageID)
-	if err != nil {
-		t.Fatalf("create image: %v", err)
-	}
-
-	t.Cleanup(func() {
-		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cleanupCancel()
-
-		_, err := db.pool.Exec(cleanupCtx, `
-			DELETE FROM images WHERE image_id = $1
-		`, imageID)
-		if err != nil {
-			t.Errorf("delete test image: %v", err)
-		}
-
-		_, err = db.pool.Exec(cleanupCtx, `
-			DELETE FROM camera_subscriptions WHERE camera_subscription_id = $1
-		`, cameraSubscriptionID)
-		if err != nil {
-			t.Errorf("delete test camera subscription: %v", err)
-		}
-
-		_, err = db.pool.Exec(cleanupCtx, `
-			DELETE FROM subscriptions WHERE subscription_id = $1
-		`, subscriptionID)
-		if err != nil {
-			t.Errorf("delete test subscription: %v", err)
-		}
-
-		_, err = db.pool.Exec(cleanupCtx, `
-			DELETE FROM models WHERE model_id = $1
-		`, modelID)
-		if err != nil {
-			t.Errorf("delete test model: %v", err)
-		}
-
-		_, err = db.pool.Exec(cleanupCtx, `
-			DELETE FROM cameras WHERE camera_id = $1
-		`, cameraID)
-		if err != nil {
-			t.Errorf("delete test camera: %v", err)
-		}
-	})
-
-	return InferenceTask{
-		ImageID:              imageID,
-		CameraSubscriptionID: cameraSubscriptionID,
-		ModelID:              modelID,
-		SubscriptionSnapshot: []byte(`{"subscription_name":"Test Subscription"}`),
-		ModelSnapshot:        []byte(`{"model_name":"Test Model"}`),
-	}
-}
-
-func assertJSONEqual(t *testing.T, name string, got, want []byte) {
-	t.Helper()
-
-	var gotJSON, wantJSON any
-
-	if err := json.Unmarshal(got, &gotJSON); err != nil {
-		t.Fatalf("unmarshal retrieved %s: %v", name, err)
-	}
-
-	if err := json.Unmarshal(want, &wantJSON); err != nil {
-		t.Fatalf("unmarshal expected %s: %v", name, err)
-	}
-
-	if !reflect.DeepEqual(gotJSON, wantJSON) {
-		t.Errorf("%s does not match: got %s, want %s", name, got, want)
-	}
-}
 
 func TestCreateInferenceTask(t *testing.T) {
 	db := newInferenceTaskTestDB(t)
@@ -292,10 +133,6 @@ func TestGetInferenceTaskNotFound(t *testing.T) {
 	if !isNoRowsError(err) {
 		t.Errorf("expected wrapped no-rows error, got: %v", err)
 	}
-}
-
-func isNoRowsError(err error) bool {
-	return errors.Is(err, pgx.ErrNoRows)
 }
 
 func TestUpdateInferenceTaskStatus(t *testing.T) {
@@ -500,4 +337,82 @@ func TestUpdateInferenceTaskStatusNotFound(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error when updating nonexistent inference task")
 	}
+}
+
+func registerInferenceTaskTestCleanup(t *testing.T, db *Database, prefix string) {
+	t.Helper()
+
+	t.Cleanup(func() {
+		ctx := context.Background()
+		pattern := prefix + "%"
+
+		queries := []string{
+			`
+				DELETE FROM inference_tasks
+				WHERE camera_subscription_id IN (
+					SELECT cs.camera_subscription_id
+					FROM camera_subscriptions cs
+					JOIN cameras c ON c.camera_id = cs.camera_id
+					WHERE c.camera_name LIKE $1
+				)
+			`,
+			`
+				DELETE FROM images
+				WHERE camera_id IN (
+					SELECT camera_id
+					FROM cameras
+					WHERE camera_name LIKE $1
+				)
+			`,
+			`
+				DELETE FROM camera_subscriptions
+				WHERE camera_id IN (
+					SELECT camera_id
+					FROM cameras
+					WHERE camera_name LIKE $1
+				)
+			`,
+			`
+				DELETE FROM subscriptions
+				WHERE subscription_name LIKE $1
+			`,
+			`
+				DELETE FROM models
+				WHERE model_name LIKE $1
+			`,
+			`
+				DELETE FROM cameras
+				WHERE camera_name LIKE $1
+			`,
+		}
+
+		for _, query := range queries {
+			if _, err := db.pool.Exec(ctx, query, pattern); err != nil {
+				t.Errorf("clean up camera subscription test data: %v", err)
+				return
+			}
+		}
+	})
+}
+
+func assertJSONEqual(t *testing.T, name string, got, want []byte) {
+	t.Helper()
+
+	var gotJSON, wantJSON any
+
+	if err := json.Unmarshal(got, &gotJSON); err != nil {
+		t.Fatalf("unmarshal retrieved %s: %v", name, err)
+	}
+
+	if err := json.Unmarshal(want, &wantJSON); err != nil {
+		t.Fatalf("unmarshal expected %s: %v", name, err)
+	}
+
+	if !reflect.DeepEqual(gotJSON, wantJSON) {
+		t.Errorf("%s does not match: got %s, want %s", name, got, want)
+	}
+}
+
+func isNoRowsError(err error) bool {
+	return errors.Is(err, pgx.ErrNoRows)
 }

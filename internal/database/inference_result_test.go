@@ -192,52 +192,6 @@ func TestCreateInferenceResultWithoutDetections(t *testing.T) {
 	}
 }
 
-// createInferenceResultTestTask creates a task for inference result tests.
-func createInferenceResultTestTask(t *testing.T, db *Database, ctx context.Context) string {
-	t.Helper()
-
-	fixture := createInferenceTaskTestFixture(t, db)
-
-	task, err := db.CreateInferenceTask(ctx, fixture)
-	if err != nil {
-		t.Fatalf("create inference task: %v", err)
-	}
-
-	t.Cleanup(func() {
-		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cleanupCancel()
-
-		_, err := db.pool.Exec(cleanupCtx, `
-		DELETE FROM detections
-		WHERE result_id IN (
-			SELECT result_id
-			FROM inference_results
-			WHERE task_id = $1
-		)
-	`, task.TaskID)
-		if err != nil {
-			t.Errorf("delete inference detections: %v", err)
-		}
-
-		_, err = db.pool.Exec(cleanupCtx, `
-		DELETE FROM inference_results
-		WHERE task_id = $1
-	`, task.TaskID)
-		if err != nil {
-			t.Errorf("delete inference result: %v", err)
-		}
-
-		_, err = db.pool.Exec(cleanupCtx, `
-		DELETE FROM inference_tasks WHERE task_id = $1
-	`, task.TaskID)
-		if err != nil {
-			t.Errorf("delete inference task: %v", err)
-		}
-	})
-
-	return task.TaskID
-}
-
 func TestCreateInferenceResultRollsBackOnDetectionFailure(t *testing.T) {
 	db := newInferenceTaskTestDB(t)
 

@@ -33,104 +33,6 @@ func TestNew(t *testing.T) {
 	defer db.Close()
 }
 
-func withTransaction(t *testing.T, db *Database, test func(context.Context, pgx.Tx)) {
-	t.Helper()
-
-	ctx := context.Background()
-
-	tx, err := db.pool.Begin(ctx)
-	if err != nil {
-		t.Fatalf("begin transaction: %v", err)
-	}
-
-	defer func() {
-		if err := tx.Rollback(ctx); err != nil {
-			t.Errorf("rollback transaction: %v", err)
-		}
-	}()
-
-	test(ctx, tx)
-}
-
-func createTestInferenceResult(t *testing.T, ctx context.Context, tx pgx.Tx) string {
-	t.Helper()
-
-	var cameraID, modelID, subscriptionID string
-	var cameraSubscriptionID, imageID, taskID, resultID string
-
-	err := tx.QueryRow(ctx, `
-        INSERT INTO cameras (camera_name, rtsp_url, status, acquisition_interval)
-        VALUES ('Test Camera', 'rtsp://localhost/test', 'active', INTERVAL '5 seconds')
-        RETURNING camera_id
-    `).Scan(&cameraID)
-	if err != nil {
-		t.Fatalf("insert camera: %v", err)
-	}
-
-	err = tx.QueryRow(ctx, `
-        INSERT INTO models (model_name, model_reference, model_type, version, status)
-        VALUES ('Test Model', 'test-model', 'object-detection', '1.0', 'active')
-        RETURNING model_id
-    `).Scan(&modelID)
-	if err != nil {
-		t.Fatalf("insert model: %v", err)
-	}
-
-	err = tx.QueryRow(ctx, `
-        INSERT INTO subscriptions (
-            subscription_name, model_id, inference_schedule, saving_policy, status
-        )
-        VALUES ('Test Subscription', $1, '{}', '{}', 'active')
-        RETURNING subscription_id
-    `, modelID).Scan(&subscriptionID)
-	if err != nil {
-		t.Fatalf("insert subscription: %v", err)
-	}
-
-	err = tx.QueryRow(ctx, `
-        INSERT INTO camera_subscriptions (camera_id, subscription_id, status)
-        VALUES ($1, $2, 'active')
-        RETURNING camera_subscription_id
-    `, cameraID, subscriptionID).Scan(&cameraSubscriptionID)
-	if err != nil {
-		t.Fatalf("insert camera subscription: %v", err)
-	}
-
-	err = tx.QueryRow(ctx, `
-        INSERT INTO images (image_reference, camera_id, camera_snapshot, captured_at)
-        VALUES ('test-image', $1, '{}', NOW())
-        RETURNING image_id
-    `, cameraID).Scan(&imageID)
-	if err != nil {
-		t.Fatalf("insert image: %v", err)
-	}
-
-	err = tx.QueryRow(ctx, `
-        INSERT INTO inference_tasks (
-            image_id, camera_subscription_id, model_id,
-            subscription_snapshot, model_snapshot, status
-        )
-        VALUES ($1, $2, $3, '{}', '{}', 'completed')
-        RETURNING task_id
-    `, imageID, cameraSubscriptionID, modelID).Scan(&taskID)
-	if err != nil {
-		t.Fatalf("insert inference task: %v", err)
-	}
-
-	err = tx.QueryRow(ctx, `
-        INSERT INTO inference_results (
-            task_id, status, completed_at, detection_count
-        )
-        VALUES ($1, 'completed', NOW(), 1)
-        RETURNING result_id
-    `, taskID).Scan(&resultID)
-	if err != nil {
-		t.Fatalf("insert inference result: %v", err)
-	}
-
-	return resultID
-}
-
 func TestImageRequiresExistingCamera(t *testing.T) {
 	if os.Getenv("POSTGRES_PASSWORD") == "" {
 		t.Skip("PostgreSQL environment variables are not configured")
@@ -1082,4 +984,102 @@ func TestListImagesEligibleForRetention(t *testing.T) {
 	if !foundOldImage {
 		t.Error("expected old image to be eligible for retention")
 	}
+}
+
+func withTransaction(t *testing.T, db *Database, test func(context.Context, pgx.Tx)) {
+	t.Helper()
+
+	ctx := context.Background()
+
+	tx, err := db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin transaction: %v", err)
+	}
+
+	defer func() {
+		if err := tx.Rollback(ctx); err != nil {
+			t.Errorf("rollback transaction: %v", err)
+		}
+	}()
+
+	test(ctx, tx)
+}
+
+func createTestInferenceResult(t *testing.T, ctx context.Context, tx pgx.Tx) string {
+	t.Helper()
+
+	var cameraID, modelID, subscriptionID string
+	var cameraSubscriptionID, imageID, taskID, resultID string
+
+	err := tx.QueryRow(ctx, `
+        INSERT INTO cameras (camera_name, rtsp_url, status, acquisition_interval)
+        VALUES ('Test Camera', 'rtsp://localhost/test', 'active', INTERVAL '5 seconds')
+        RETURNING camera_id
+    `).Scan(&cameraID)
+	if err != nil {
+		t.Fatalf("insert camera: %v", err)
+	}
+
+	err = tx.QueryRow(ctx, `
+        INSERT INTO models (model_name, model_reference, model_type, version, status)
+        VALUES ('Test Model', 'test-model', 'object-detection', '1.0', 'active')
+        RETURNING model_id
+    `).Scan(&modelID)
+	if err != nil {
+		t.Fatalf("insert model: %v", err)
+	}
+
+	err = tx.QueryRow(ctx, `
+        INSERT INTO subscriptions (
+            subscription_name, model_id, inference_schedule, saving_policy, status
+        )
+        VALUES ('Test Subscription', $1, '{}', '{}', 'active')
+        RETURNING subscription_id
+    `, modelID).Scan(&subscriptionID)
+	if err != nil {
+		t.Fatalf("insert subscription: %v", err)
+	}
+
+	err = tx.QueryRow(ctx, `
+        INSERT INTO camera_subscriptions (camera_id, subscription_id, status)
+        VALUES ($1, $2, 'active')
+        RETURNING camera_subscription_id
+    `, cameraID, subscriptionID).Scan(&cameraSubscriptionID)
+	if err != nil {
+		t.Fatalf("insert camera subscription: %v", err)
+	}
+
+	err = tx.QueryRow(ctx, `
+        INSERT INTO images (image_reference, camera_id, camera_snapshot, captured_at)
+        VALUES ('test-image', $1, '{}', NOW())
+        RETURNING image_id
+    `, cameraID).Scan(&imageID)
+	if err != nil {
+		t.Fatalf("insert image: %v", err)
+	}
+
+	err = tx.QueryRow(ctx, `
+        INSERT INTO inference_tasks (
+            image_id, camera_subscription_id, model_id,
+            subscription_snapshot, model_snapshot, status
+        )
+        VALUES ($1, $2, $3, '{}', '{}', 'completed')
+        RETURNING task_id
+    `, imageID, cameraSubscriptionID, modelID).Scan(&taskID)
+	if err != nil {
+		t.Fatalf("insert inference task: %v", err)
+	}
+
+	err = tx.QueryRow(ctx, `
+        INSERT INTO inference_results (
+            task_id, status, completed_at, detection_count
+        )
+        VALUES ($1, 'completed', NOW(), 1)
+        RETURNING result_id
+    `, taskID).Scan(&resultID)
+	if err != nil {
+		t.Fatalf("insert inference result: %v", err)
+	}
+
+	return resultID
 }
