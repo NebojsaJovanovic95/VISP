@@ -148,3 +148,37 @@ Handle unsuccessful inference results by logging the failure, marking the task a
 Retry policy and automatic recovery are deferred to a future release. This deferred work is not a blocker for the initial release.
 
 **Revisit:** When planning a future release that introduces automatic inference retry and recovery.
+
+## Punch Item 6 — RTSP Camera Reconnection and Recovery
+
+**Status:** Outstanding
+
+**Description:**
+
+Implement automatic reconnection and recovery when an RTSP camera connection is interrupted.
+
+The current VISP Camera Acquisition implementation detects and reports camera disconnection, but the acquisition worker terminates when the RTSP stream is lost. Automatic reconnection and resumption of frame acquisition are not implemented.
+
+**Future considerations:**
+- Define reconnection behaviour, including retry intervals and handling repeated connection failures.
+- Implement automatic reconnection to the configured RTSP camera.
+- Resume frame acquisition after a successful reconnection.
+- Ensure camera health reporting accurately reflects disconnection and recovery.
+- Evaluate behaviour when the camera or VISP Server is temporarily unavailable.
+- Verify recovery through integration testing with interrupted and restored RTSP streams.
+
+**Current Decision:**
+
+- Camera disconnection is currently detected and reported to the VISP Server.
+- The acquisition worker does not automatically reconnect after losing the RTSP stream.
+- Automatic reconnection and recovery remain outstanding work.
+- FR-004 requires camera reconnection and recovery for the initial release.
+- This functionality must be implemented before the initial release is considered complete.
+
+**What we do now:**
+
+The current implementation reports camera disconnection, but requires the acquisition component to be restarted to resume acquisition after an RTSP interruption.
+
+Automatic reconnection and recovery remain outstanding and are required for the initial release.
+
+**Revisit:** During completion of the initial release, before Milestone 4 can be considered fully complete.
