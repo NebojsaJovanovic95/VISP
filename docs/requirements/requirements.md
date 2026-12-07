@@ -4,23 +4,26 @@
 
 This document defines the functional and non-functional requirements for the Vision Industrial Systems Platform (VISP).
 
-It translates the project objectives established in the Project Charter into specific, implementable and testable requirements.
-
-Requirements are assigned unique identifiers to support traceability throughout design, implementation and testing.
+The requirements translate the project scope and architecture into implementable, verifiable statements. Each requirement has a unique identifier to support traceability through design, implementation, testing, and future project reviews.
 
 ## 2. Initial Release Scope
 
-The initial release will demonstrate an end-to-end industrial computer vision workflow, from camera registration through video acquisition, object detection, data storage and retrieval.
+The initial release demonstrates an end-to-end industrial computer vision workflow, from camera registration and image acquisition through inference processing, storage, and historical data retrieval.
 
-The initial workflow consists of:
+The initial workflow is:
 
-1. Manually register an RTSP camera.
-2. Connect to and acquire frames from its video stream.
-3. Run object detection using a predefined model.
-4. Store inference results and associated images.
-5. Retrieve and view historical detection records.
+1. An administrator registers an RTSP camera.
+2. VISP establishes and maintains a connection to the camera.
+3. The Camera Acquisition component acquires images at the configured interval.
+4. Acquired images are submitted to the VISP Server and stored.
+5. The Server evaluates active camera-subscription assignments and schedules eligible inference tasks.
+6. Inference jobs are delivered asynchronously to the Inference Engine.
+7. The Engine processes the images using a predefined detection model and returns results.
+8. The Server persists inference results and makes historical data available through the API.
 
-The initial release will focus on backend functionality and API interfaces. A web-based management dashboard is deferred to a later release.
+The initial release is backend/API focused. A web dashboard is outside the initial release scope.
+
+The initial release does not include model training, direct industrial process control, or automated operator decision-making.
 
 ## 3. Functional Requirements
 
@@ -28,238 +31,285 @@ The initial release will focus on backend functionality and API interfaces. A we
 
 **FR-001 — Camera Registration**
 
-VISP shall allow an administrator to manually register a network-connected camera by providing:
+The system shall allow an administrator to manually register an RTSP camera by providing:
 
-- Camera name
-- RTSP connection URL
-- Optional description
-- Enabled/disabled status
+- Camera name.
+- RTSP connection URL.
+- Optional description.
+- Enabled or disabled status.
 
 **FR-002 — Camera Management**
 
-VISP shall allow an administrator to view, edit and remove registered cameras.
+The system shall allow an administrator to view and modify registered camera configurations.
+
+The system shall support removing cameras from active use while preserving configuration records required by existing historical data and references.
 
 **FR-003 — Camera Connectivity Monitoring**
 
-VISP shall continuously monitor the connectivity of registered and enabled cameras and maintain their operational status.
+The system shall maintain and expose the reported connectivity status of registered cameras.
+
+The system shall report camera connection and disconnection events through the Camera Acquisition component. The Server shall expose the latest available camera status through the API.
+
+The system shall also provide an indication of Camera Acquisition component availability through its heartbeat mechanism.
 
 **FR-004 — Automatic Camera Reconnection**
 
-VISP shall automatically attempt to re-establish the RTSP connection when a registered camera becomes disconnected or its video stream becomes unavailable.
+The Camera Acquisition component shall automatically attempt to re-establish an RTSP connection when a camera becomes disconnected or its stream becomes unavailable.
+
+Reconnection attempts shall continue until the connection is restored or the camera is no longer configured for acquisition.
 
 ### 3.2 Video Acquisition
 
 **FR-005 — Configurable Frame Acquisition**
 
-VISP shall acquire frames from connected camera streams at a configurable interval.
+The system shall acquire images from connected camera streams at a configurable interval.
+
+The initial release shall support H.265/HEVC RTSP streams.
 
 **FR-006 — Camera Acquisition Configuration**
 
-VISP shall allow the acquisition interval to be configured independently for each camera.
+The system shall allow the acquisition interval to be configured independently for each camera.
+
+The acquisition interval shall determine how frequently images are acquired. It shall be independent of the inference schedule configured for camera subscriptions.
 
 ### 3.3 Inference Processing
 
 **FR-007 — Object Detection**
 
-VISP shall process acquired camera frames using a predefined object detection model.
+The system shall process eligible acquired images using a predefined object detection model.
+
+The initial release shall use a configured model. Model creation, training, and general model-management capabilities are outside the initial release scope.
 
 **FR-008 — Inference Result Handling**
 
-VISP shall receive and process inference results returned by the inference engine.
+The VISP Server shall receive inference results asynchronously from the Inference Engine.
 
-**FR-009 — Frame Inference**
+The Engine shall report one of two result outcomes:
 
-VISP shall submit every successfully acquired frame to the inference engine for object detection.
+- `completed` — inference processing completed successfully.
+- `failed` — inference processing failed.
 
-Model selection and management are deferred to a later release.
+For completed results, the Server shall persist the result and its associated detections.
+
+For failed results, the Server shall record the task as failed and log the available failure information. A failed Engine outcome shall not be persisted as a completed inference result.
+
+**FR-009 — Subscription-Driven Inference Scheduling**
+
+The VISP Server shall evaluate active camera-subscription assignments after a newly acquired image has been successfully received and persisted.
+
+For each active assignment, the Server shall determine whether an inference task is due according to its configured inference schedule.
+
+The initial release shall support interval-based inference schedules. The configured interval shall represent the minimum time between task creations for the assignment.
+
+When an assignment is due, the Server shall:
+
+1. Identify the latest available image for the camera.
+2. Confirm that the image satisfies the assignment's configured maximum image age, if one is specified.
+3. Create an inference task using the eligible image and the model assigned to the subscription.
+4. Prevent the creation of duplicate tasks for the same image and camera-subscription assignment.
+
+If no maximum image age is configured, the image shall not be rejected based on age.
+
+The same acquired image may be used by more than one camera-subscription assignment.
+
+The system shall not require every acquired image to be submitted for inference. Image acquisition and inference scheduling shall remain independent processes.
 
 ### 3.4 Data Management
 
 **FR-010 — Detection Result Storage**
 
-VISP shall store detection results, including:
+The system shall persist completed inference results and their associated detections.
 
-- Detected object class
-- Confidence score
-- Bounding-box coordinates
-- Detection timestamp
-- Associated camera
+Detection records shall include:
 
-**FR-011 — Detection Image Storage**
+- Object class identifier.
+- Object class name.
+- Confidence value.
+- Bounding box coordinates and dimensions.
 
-VISP shall store the acquired frame associated with each inference result containing at least one detection.
+Inference results shall retain the information necessary to identify the originating inference task and its associated camera and image.
 
-Configurable recording policies are deferred to a later release.
+**FR-011 — Acquired Image Storage**
 
-### 3.5 Data Retrieval and Access
+The system shall store successfully submitted acquired images independently of whether inference produces any detections.
+
+Image files shall be stored in the configured S3-compatible object storage system. Image metadata and object references shall be stored in the database.
+
+The system shall maintain the availability status of stored image files.
+
+The system shall apply the configured image retention period to stored image files. When an image file is removed through retention processing, its associated metadata and historical inference records shall remain available.
+
+The system shall not require an image file to remain available indefinitely for its historical inference metadata to be retained.
+
+### 3.5 Data Retrieval and API
 
 **FR-012 — Historical Detection Queries**
 
-VISP shall allow users to retrieve historical detection records using:
+The system shall provide API functionality to retrieve historical detection records using supported query filters, including:
 
-- Camera
-- Date/time range
-- Detected object class
+- Camera.
+- Date and time range.
+- Object class.
 
 **FR-013 — Detection Details**
 
-VISP shall allow users to view detection details, including the associated image, timestamp, camera and detected objects.
+The system shall provide API functionality to retrieve detailed information about an inference result, including:
 
-**FR-014 — Platform API**
+- Inference result information.
+- Associated camera information.
+- Inference timestamp.
+- Detection records.
+- Associated acquired image, when the image file remains available.
 
-VISP shall expose an API that allows external clients to:
+The API shall distinguish between image metadata and the availability of the underlying image file.
 
-- Register, configure and manage cameras.
-- Retrieve camera connectivity and operational status.
-- Retrieve historical detection records and associated images.
+**FR-014 — API Access to VISP Functionality**
 
-The initial release will be operated through API requests and command-line tools. A web-based dashboard is deferred.
+The system shall provide API endpoints for:
+
+- Camera management.
+- Camera connectivity status.
+- Image submission and retrieval.
+- Historical inference result retrieval.
+- Detection detail retrieval.
+
+The initial release shall be operable through API requests and command-line tools. A web-based dashboard is outside the initial release scope.
 
 ## 4. Non-Functional Requirements
 
 ### 4.1 Architecture and Scalability
 
-**NFR-001 — Separation of Server and Inference Components**
+**NFR-001 — Component Separation**
 
-VISP shall implement the server and inference engine as separate components with defined communication interfaces.
+The VISP Server and Inference Engine shall operate as separate components with defined interfaces.
 
-For the initial release, both components may run on the same Linux machine, but they shall be independently executable.
+The components shall be independently executable. They may initially operate on the same Linux machine while retaining the ability to be deployed separately.
 
-The architecture shall allow the components to be deployed on separate machines in the future.
+**NFR-002 — Asynchronous Messaging**
 
-**NFR-002 — Asynchronous Inference Communication**
+The system shall use asynchronous messaging to communicate inference jobs from the VISP Server to the Inference Engine and inference results from the Engine to the Server.
 
-VISP shall support asynchronous communication between server and inference components through a messaging mechanism.
+RabbitMQ shall provide the messaging infrastructure for the initial release.
 
-The messaging mechanism shall support:
+The messaging architecture shall decouple inference execution from the Server's request and acquisition workflows.
 
-- Submission of inference jobs.
-- Retrieval of inference results.
-- Decoupling of server and inference execution.
-- Future support for multiple inference engines.
+**NFR-003 — Inference Failure Handling**
 
-The specific messaging technology is not prescribed by this requirement.
+The system shall handle unsuccessful inference outcomes without leaving the associated task incorrectly marked as successfully completed.
 
-### 4.2 Reliability and Failure Handling
+When the Engine reports a failed outcome, the Server shall:
 
-**NFR-003 — Inference Job Failure Handling**
+- Record the task as failed.
+- Log the task identifier and available failure reason.
+- Acknowledge the result message after the failure has been successfully handled.
 
-VISP shall implement automatic retry handling for inference jobs that fail or do not return a result.
+The initial release shall not implement application-level inference retries, retry scheduling, or automatic task recovery.
 
-- Jobs shall be retried a limited number of times.
-- Jobs that exceed the retry limit shall be marked as failed.
-- Failed jobs shall be recorded so their status can be inspected.
+**NFR-004 — Task and Result Consistency**
 
-The retry limit and retry interval may be configurable.
+Each inference task shall have a unique identifier.
 
-**NFR-004 — Duplicate Job Handling**
+The system shall prevent duplicate inference results from being persisted for the same task.
 
-VISP shall assign a unique identifier to each inference job and prevent duplicate processing results from being stored when the same job is received or processed more than once.
+Repeated delivery of a result message shall not create duplicate persisted result or detection records.
 
-### 4.3 Security
+The system shall maintain consistent task and result states when processing inference results.
+
+### 4.2 Security
 
 **NFR-005 — Secure Credential Storage**
 
-VISP shall encrypt camera connection credentials at rest.
+Camera connection credentials shall be encrypted at rest.
 
-- RTSP usernames and passwords shall not be stored in plain text.
-- Encryption keys shall be supplied through environment configuration, not stored alongside encrypted credentials.
-- Credentials shall not be exposed in API responses, application logs or error messages.
-- Access to decrypted credentials shall be restricted to components that require them to establish camera connections.
+Encryption keys shall be provided separately from the stored encrypted credentials and shall not be stored alongside the ciphertext.
+
+Camera credentials shall not be exposed through API responses, application logs, or error messages.
+
+Credentials shall only be decrypted when required to establish camera connections.
 
 **NFR-006 — API Authentication**
 
-VISP shall require authentication for access to protected API endpoints.
+Protected API endpoints shall require authentication.
 
-- Unauthenticated requests shall be rejected.
-- The initial release shall support at least one administrator account.
-- Authentication credentials shall be stored securely.
-- Authenticated users shall be authorized according to their assigned permissions.
+Unauthenticated requests to protected endpoints shall be rejected.
+
+The system shall support an administrator account with the permissions necessary to manage cameras and access system functionality.
+
+Authentication credentials shall be stored securely.
 
 **NFR-007 — API Transport Security**
 
-VISP shall support HTTPS for API communication to protect data and authentication credentials in transit.
+Production API communication shall use HTTPS.
 
-- Production deployments shall use HTTPS.
-- Local development environments may use HTTP.
-- The architecture shall support certificate configuration.
+The system shall support the configuration of the certificates required for HTTPS operation.
 
-### 4.4 Performance and Resource Management
+Unencrypted HTTP may be used for local development and testing environments.
+
+### 4.3 Performance
 
 **NFR-008 — Inference Response Time**
 
-VISP shall target an inference response time of no more than 2 seconds under normal operating conditions, measured from frame submission to receipt of inference results.
+Under normal operating conditions, the system shall target an inference response time of no more than two seconds between submission of an inference job and receipt of its corresponding result.
 
-**NFR-009 — Resource Management**
+Performance verification shall consider the operating environment, image characteristics, model, and workload under which the measurement is taken.
 
-VISP shall monitor the resource utilization of its server and inference components, including:
+### 4.4 Resource Management
 
-- CPU utilization
-- Memory utilization
-- GPU utilization and memory, where available
+**NFR-009 — Resource Monitoring**
 
-The platform should expose sufficient information to identify resource constraints and processing bottlenecks.
+The system shall provide sufficient resource-usage information to identify potential processing bottlenecks.
+
+Monitoring shall include, where available:
+
+- CPU utilization.
+- Memory utilization.
+- GPU utilization.
+- GPU memory utilization.
 
 ### 4.5 Operations and Maintainability
 
-**NFR-010 — Logging and Diagnostics**
+**NFR-010 — Structured Logging**
 
-VISP shall maintain structured application logs to support troubleshooting and operational monitoring.
+The system shall produce structured application logs containing, as applicable:
 
-Logs shall:
+- Timestamp.
+- Severity.
+- Component.
+- Relevant operation or task identifier.
+- Error and failure information.
 
-- Include timestamps and severity levels.
-- Identify the component generating the log.
-- Record relevant errors and processing failures.
-- Avoid exposing sensitive information, including credentials.
+Logs shall not expose credentials or other sensitive configuration values.
 
-**NFR-011 — Linux Compatibility**
+**NFR-011 — Linux Support**
 
-VISP shall support deployment and execution on Linux systems.
-
-The initial release shall target Linux environments with the necessary hardware and software dependencies for video acquisition and inference.
+The initial release shall support deployment and operation in a Linux environment.
 
 **NFR-012 — Automated Testing**
 
-VISP shall include automated tests to verify the correctness of its core functionality.
+The system shall include automated tests appropriate to its components and functionality.
 
-Testing shall include:
+Testing shall cover, as applicable:
 
-- Unit tests for individual components.
-- Integration tests for communication between server, inference and data services.
-- Tests for camera connectivity and reconnection.
-- Tests for inference job processing and failure handling.
-- Tests for data storage and retrieval.
+- Unit-level component behaviour.
+- Database integration.
+- Object storage integration.
+- Messaging integration.
+- Camera connectivity and reconnection.
+- Inference task scheduling and dispatch.
+- Inference result processing and failure handling.
+- Data storage and retrieval.
 
 **NFR-013 — Maintainability**
 
-VISP shall use clearly defined component interfaces and modular software architecture to support independent development, testing and maintenance of its components.
+The system shall use modular components and defined interfaces to support maintenance, testing, and future extension.
+
+Component responsibilities shall remain sufficiently separated to avoid unnecessary dependencies between acquisition, server, messaging, inference, database, and file storage functionality.
 
 ## 5. Future Requirements
 
-The following capabilities are identified as future development objectives but are not part of the initial release:
+The following capabilities are outside the initial release scope and may be considered for future development:
 
-- Automated camera discovery and bulk camera registration.
-- Continuous video capture.
-- Model selection and model management.
-- Configurable recording policies.
-- Web-based management dashboard.
-- Multiple independently scalable inference engines.
-- Deployment of server and inference components across multiple machines.
-- Application development, deployment and execution capabilities.
-- Advanced analytics and data aggregation.
-
-## 6. Acceptance Criteria
-
-The initial release shall be considered functionally demonstrated when the following workflow can be completed:
-
-1. An administrator registers an RTSP camera.
-2. VISP establishes a connection to the camera.
-3. VISP continuously monitors camera connectivity and can automatically reconnect after disconnection.
-4. VISP acquires frames according to the configured interval.
-5. Acquired frames are submitted to the predefined object detection model.
-6. Inference results are returned to the server.
-7. Detection results and associated images are stored.
-8. Users can retrieve historical detections by camera, date/time range and detected object class.
-9. Users can inspect detection details and associated images.
-10. The server and inference engine operate as separate components communicating through an asynchronous messaging mechanism.
+- Automated camera discovery and bulk registration.
+- Continuous video recording and storage.
+- Configurable image and video recording policies beyond the initial image retention behaviour.
+- General model selection

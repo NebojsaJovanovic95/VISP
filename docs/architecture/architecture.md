@@ -20,6 +20,8 @@ Camera Acquisition manages camera connections and frame acquisition independentl
 
 The acquisition process does not determine which subscriptions require inference or which models should be executed. Those responsibilities belong to the VISP Server.
 
+The initial implementation supports H.265/HEVC streams. RTSP session management and RTP packet reception are handled by `gortsplib`. H.265 RTP access units are processed using `mediacommon`, decoded using FFmpeg (`libavcodec`), and converted to RGBA using FFmpeg (`libswscale`). Acquired frames are encoded as PNG using Go's standard `image/png` package before submission to the VISP Server.
+
 ### 1.2. VISP Server
 
 Coordinates platform operations, manages requests, and provides access to platform services.
@@ -890,12 +892,6 @@ The database will be independently deployable and accessible to authorized VISP 
 
 RabbitMQ will be used as the messaging system for asynchronous communication between the VISP Server and Inference Engines.
 
-It will facilitate the distribution of inference jobs to available workers and the delivery of inference results back to the VISP Server.
-
-RabbitMQ will provide message acknowledgement, delivery reliability, and support for multiple concurrent consumers.
-
-RabbitMQ will be used as the messaging system for asynchronous communication between the VISP Server and Inference Engines.
-
 It will facilitate the distribution of inference jobs to compatible workers and the delivery of inference results back to the VISP Server.
 
 RabbitMQ will provide durable exchanges and queues, persistent job messages, publisher confirmations, manual consumer acknowledgements, and message redelivery for unacknowledged deliveries.
@@ -918,25 +914,28 @@ Storage implementations will be replaceable without requiring changes to the cor
 
 ### 6.6 Camera Acquisition and Video Processing
 
-Camera Acquisition will use RTSP as the primary protocol for connecting to network cameras and receiving video streams.
+Camera Acquisition uses RTSP as the primary protocol for connecting to network cameras and receiving video streams.
 
-The Go-based Camera Acquisition component will use **gortsplib** as its RTSP client library.
+The Go-based Camera Acquisition component uses **gortsplib** as its RTSP client library.
 
-Video acquisition and frame extraction will be organized into separate responsibilities:
+Video acquisition and frame extraction are organized into separate responsibilities:
 
-- **RTSP Client:** Establishes and maintains connections to network cameras and receives their video streams.
-- **Video Decoder:** Decodes the received video stream into individual image frames.
+- **RTSP Client:** Establishes and maintains connections to network cameras and receives their video streams using `gortsplib`.
+- **RTP Processing:** Reconstructs H.265 access units from received RTP packets using `gortsplib` and `mediacommon`.
+- **Video Decoder:** Decodes H.265 video using FFmpeg (`libavcodec`).
+- **Pixel Format Conversion:** Converts decoded video frames to RGBA using FFmpeg (`libswscale`).
 - **Frame Acquisition:** Extracts frames according to the configured acquisition interval and submits them to the VISP Server with the associated camera identifier and capture metadata.
+- **Image Encoding:** Encodes acquired frames as PNG using Go's standard `image/png` package.
+
+The initial implementation supports H.265/HEVC video streams.
 
 The acquisition interval is configured independently for each camera. It determines how frequently frames are extracted from the incoming stream and is independent of the inference schedules configured through Subscriptions.
 
-The initial implementation will use manually configured acquisition intervals. Future versions may allow VISP to calculate and adjust these intervals automatically based on the requirements of active subscriptions.
+The initial implementation uses manually configured acquisition intervals. Future versions may allow VISP to calculate and adjust these intervals automatically based on the requirements of active subscriptions.
 
 The VISP Server is responsible for inference scheduling and selecting eligible images for processing. Camera Acquisition does not manage subscriptions or determine which models should be executed.
 
-The specific video decoding implementation will be evaluated during development. The RTSP library selection does not prescribe a particular decoding implementation.
-
-RTSP will be the primary acquisition method for the initial release. Support for camera-provided image snapshots may be evaluated as an alternative acquisition method in the future.
+RTSP is the primary acquisition method for the initial release. Support for camera-provided image snapshots may be evaluated as an alternative acquisition method in the future.
 
 The separation between stream reception, frame decoding, and frame acquisition also provides flexibility for future video-processing capabilities without requiring changes to the core camera connection responsibilities.
 
