@@ -14,8 +14,11 @@ func TestGetLatestAvailableImageByCameraID(t *testing.T) {
 	db := newInferenceTaskTestDB(t)
 	ctx := context.Background()
 
-	cameraID := createLatestImageTestCamera(t, db)
-	otherCameraID := createLatestImageTestCamera(t, db)
+	prefix := uuid.NewString()
+	registerTestCleanup(t, db, prefix)
+
+	cameraID := createTestCamera(t, db, prefix+"-Camera")
+	otherCameraID := createTestCamera(t, db, prefix+"-OtherCamera")
 
 	baseTime := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 
