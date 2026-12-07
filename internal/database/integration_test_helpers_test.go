@@ -10,7 +10,7 @@ import (
 
 // Test fixture helpers.
 
-func createCameraSubscriptionTestCamera(
+func createTestCamera(
 	t *testing.T,
 	db *Database,
 	name string,
@@ -39,7 +39,25 @@ func createCameraSubscriptionTestCamera(
 	return cameraID
 }
 
-func createCameraSubscriptionTestModel(
+func createTestImage(
+	t *testing.T,
+	db *Database,
+	prefix string,
+	cameraID string,
+	capturedAt time.Time,
+) string {
+	t.Helper()
+
+	imageID := uuid.NewString()
+
+	if err := db.CreateImage(context.Background(), imageID, prefix+imageID+".png", cameraID, capturedAt); err != nil {
+		t.Fatalf("create image: %v", err)
+	}
+
+	return imageID
+}
+
+func createTestModel(
 	t *testing.T,
 	db *Database,
 	name string,
@@ -71,7 +89,7 @@ func createCameraSubscriptionTestModel(
 	return modelID
 }
 
-func createCameraSubscriptionTestSubscription(
+func createTestSubscription(
 	t *testing.T,
 	db *Database,
 	name string,
@@ -114,7 +132,7 @@ func createCameraSubscriptionTestSubscription(
 	return subscriptionID
 }
 
-func createCameraSubscriptionTestAssignment(
+func createTestCameraSubscription(
 	t *testing.T,
 	db *Database,
 	cameraID string,
@@ -145,52 +163,27 @@ func createCameraSubscriptionTestAssignment(
 	return cameraSubscriptionID
 }
 
-func createCameraSubscriptionTestTask(
+func createTestTask(
 	t *testing.T,
 	db *Database,
-	prefix string,
+	imageID string,
 	cameraSubscriptionID string,
 	modelID string,
 	status string,
 	createdAt time.Time,
 	submittedAt *time.Time,
-) {
+) string {
 	t.Helper()
 
 	ctx := context.Background()
-
-	var imageID string
-
-	err := db.pool.QueryRow(ctx, `
-		INSERT INTO images (
-			image_reference,
-			camera_id,
-			camera_snapshot,
-			captured_at
-		)
-		SELECT
-			$1,
-			camera_id,
-			'{}'::jsonb,
-			$2
-		FROM camera_subscriptions
-		WHERE camera_subscription_id = $3
-		RETURNING image_id::text
-	`,
-		prefix+uuid.NewString()+".png",
-		createdAt,
-		cameraSubscriptionID,
-	).Scan(&imageID)
-	if err != nil {
-		t.Fatalf("create test image: %v", err)
-	}
 
 	var submittedAtValue any
 	if submittedAt != nil {
 		submittedAtValue = *submittedAt
 	}
 
-	_, err = db.pool.Exec(ctx, `
+	var taskID string
+	err := db.pool.QueryRow(ctx, `
 		INSERT INTO inference_tasks (
 			image_id,
 			camera_subscription_id,
@@ -202,6 +195,7 @@ func createCameraSubscriptionTestTask(
 			submitted_at
 		)
 		VALUES ($1, $2, $3, '{}'::jsonb, '{}'::jsonb, $4, $5, $6)
+		RETURNING task_id::text
 	`,
 		imageID,
 		cameraSubscriptionID,
@@ -209,217 +203,23 @@ func createCameraSubscriptionTestTask(
 		status,
 		createdAt,
 		submittedAtValue,
-	)
+	).Scan(&taskID)
 	if err != nil {
 		t.Fatalf("create test inference task: %v", err)
 	}
-}
 
-func registerCameraSubscriptionTestCleanup(t *testing.T, db *Database, prefix string) {
-	t.Helper()
-
-	t.Cleanup(func() {
-		ctx := context.Background()
-		pattern := prefix + "%"
-
-		queries := []string{
-			`
-				DELETE FROM inference_tasks
-				WHERE camera_subscription_id IN (
-					SELECT cs.camera_subscription_id
-					FROM camera_subscriptions cs
-					JOIN cameras c ON c.camera_id = cs.camera_id
-					WHERE c.camera_name LIKE $1
-				)
-			`,
-			`
-				DELETE FROM images
-				WHERE camera_id IN (
-					SELECT camera_id
-					FROM cameras
-					WHERE camera_name LIKE $1
-				)
-			`,
-			`
-				DELETE FROM camera_subscriptions
-				WHERE camera_id IN (
-					SELECT camera_id
-					FROM cameras
-					WHERE camera_name LIKE $1
-				)
-			`,
-			`
-				DELETE FROM subscriptions
-				WHERE subscription_name LIKE $1
-			`,
-			`
-				DELETE FROM models
-				WHERE model_name LIKE $1
-			`,
-			`
-				DELETE FROM cameras
-				WHERE camera_name LIKE $1
-			`,
-		}
-
-		for _, query := range queries {
-			if _, err := db.pool.Exec(ctx, query, pattern); err != nil {
-				t.Errorf("clean up camera subscription test data: %v", err)
-				return
-			}
-		}
-	})
-}
-
-func createInferenceResultTestTask(t *testing.T, db *Database, ctx context.Context) string {
-	t.Helper()
-
-	fixture := createInferenceTaskTestFixture(t, db)
-
-	task, err := db.CreateInferenceTask(ctx, fixture)
-	if err != nil {
-		t.Fatalf("create inference task: %v", err)
-	}
-
-	t.Cleanup(func() {
-		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cleanupCancel()
-
-		_, err := db.pool.Exec(cleanupCtx, `
-		DELETE FROM detections
-		WHERE result_id IN (
-			SELECT result_id
-			FROM inference_results
-			WHERE task_id = $1
-		)
-	`, task.TaskID)
-		if err != nil {
-			t.Errorf("delete inference detections: %v", err)
-		}
-
-		_, err = db.pool.Exec(cleanupCtx, `
-		DELETE FROM inference_results
-		WHERE task_id = $1
-	`, task.TaskID)
-		if err != nil {
-			t.Errorf("delete inference result: %v", err)
-		}
-
-		_, err = db.pool.Exec(cleanupCtx, `
-		DELETE FROM inference_tasks WHERE task_id = $1
-	`, task.TaskID)
-		if err != nil {
-			t.Errorf("delete inference task: %v", err)
-		}
-	})
-
-	return task.TaskID
+	return taskID
 }
 
 // createInferenceTaskTestFixture creates the records required to create an inference task.
-func createInferenceTaskTestFixture(t *testing.T, db *Database) InferenceTask {
+func createInferenceTaskTestFixture(t *testing.T, db *Database, prefix string) InferenceTask {
 	t.Helper()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	suffix := uuid.NewString()
-
-	var cameraID, modelID, subscriptionID string
-	var cameraSubscriptionID, imageID string
-
-	err := db.pool.QueryRow(ctx, `
-		INSERT INTO cameras (
-			camera_name, rtsp_url, status, acquisition_interval
-		)
-		VALUES ($1, 'rtsp://localhost/test', 'active', '5 seconds')
-		RETURNING camera_id::text
-	`, "Test Camera "+suffix).Scan(&cameraID)
-	if err != nil {
-		t.Fatalf("create camera: %v", err)
-	}
-
-	err = db.pool.QueryRow(ctx, `
-		INSERT INTO models (
-			model_name, model_reference, model_type, version, status
-		)
-		VALUES ($1, $2, 'object_detection', '1.0', 'active')
-		RETURNING model_id::text
-	`, "Test Model "+suffix, "test-model-"+suffix).Scan(&modelID)
-	if err != nil {
-		t.Fatalf("create model: %v", err)
-	}
-
-	err = db.pool.QueryRow(ctx, `
-		INSERT INTO subscriptions (
-			subscription_name, model_id, inference_schedule, saving_policy, status
-		)
-		VALUES ($1, $2, '{}', '{}', 'active')
-		RETURNING subscription_id::text
-	`, "Test Subscription "+suffix, modelID).Scan(&subscriptionID)
-	if err != nil {
-		t.Fatalf("create subscription: %v", err)
-	}
-
-	err = db.pool.QueryRow(ctx, `
-		INSERT INTO camera_subscriptions (camera_id, subscription_id, status)
-		VALUES ($1, $2, 'active')
-		RETURNING camera_subscription_id::text
-	`, cameraID, subscriptionID).Scan(&cameraSubscriptionID)
-	if err != nil {
-		t.Fatalf("create camera subscription: %v", err)
-	}
-
-	err = db.pool.QueryRow(ctx, `
-		INSERT INTO images (
-			image_reference, camera_id, camera_snapshot, captured_at
-		)
-		VALUES ($1, $2, '{}', NOW())
-		RETURNING image_id::text
-	`, "test/"+suffix+".png", cameraID).Scan(&imageID)
-	if err != nil {
-		t.Fatalf("create image: %v", err)
-	}
-
-	t.Cleanup(func() {
-		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cleanupCancel()
-
-		_, err := db.pool.Exec(cleanupCtx, `
-			DELETE FROM images WHERE image_id = $1
-		`, imageID)
-		if err != nil {
-			t.Errorf("delete test image: %v", err)
-		}
-
-		_, err = db.pool.Exec(cleanupCtx, `
-			DELETE FROM camera_subscriptions WHERE camera_subscription_id = $1
-		`, cameraSubscriptionID)
-		if err != nil {
-			t.Errorf("delete test camera subscription: %v", err)
-		}
-
-		_, err = db.pool.Exec(cleanupCtx, `
-			DELETE FROM subscriptions WHERE subscription_id = $1
-		`, subscriptionID)
-		if err != nil {
-			t.Errorf("delete test subscription: %v", err)
-		}
-
-		_, err = db.pool.Exec(cleanupCtx, `
-			DELETE FROM models WHERE model_id = $1
-		`, modelID)
-		if err != nil {
-			t.Errorf("delete test model: %v", err)
-		}
-
-		_, err = db.pool.Exec(cleanupCtx, `
-			DELETE FROM cameras WHERE camera_id = $1
-		`, cameraID)
-		if err != nil {
-			t.Errorf("delete test camera: %v", err)
-		}
-	})
+	cameraID := createTestCamera(t, db, prefix+"camera")
+	modelID := createTestModel(t, db, prefix+"model", "active")
+	subscriptionID := createTestSubscription(t, db, prefix+"subbsciption", modelID, "active", "30")
+	cameraSubscriptionID := createTestCameraSubscription(t, db, cameraID, subscriptionID, "active")
+	imageID := createTestImage(t, db, prefix, cameraID, time.Now())
 
 	return InferenceTask{
 		ImageID:              imageID,
@@ -473,4 +273,89 @@ func createLatestImageTestCamera(t *testing.T, db *Database) string {
 	})
 
 	return cameraID
+}
+
+func registerTestCleanup(t *testing.T, db *Database, prefix string) {
+	t.Helper()
+
+	t.Cleanup(func() {
+		ctx := context.Background()
+
+		queries := []string{
+			// Detections.
+			`
+				DELETE FROM detections
+				WHERE result_id IN (
+					SELECT ir.result_id
+					FROM inference_results ir
+					JOIN inference_tasks it ON it.task_id = ir.task_id
+					JOIN camera_subscriptions cs
+						ON cs.camera_subscription_id = it.camera_subscription_id
+					JOIN cameras c ON c.camera_id = cs.camera_id
+					WHERE left(c.camera_name, length($1)) = $1
+				)
+			`,
+			// Inference results.
+			`
+				DELETE FROM inference_results
+				WHERE task_id IN (
+					SELECT it.task_id
+					FROM inference_tasks it
+					JOIN camera_subscriptions cs
+						ON cs.camera_subscription_id = it.camera_subscription_id
+					JOIN cameras c ON c.camera_id = cs.camera_id
+					WHERE left(c.camera_name, length($1)) = $1
+				)
+			`,
+			// Inference tasks.
+			`
+				DELETE FROM inference_tasks
+				WHERE camera_subscription_id IN (
+					SELECT cs.camera_subscription_id
+					FROM camera_subscriptions cs
+					JOIN cameras c ON c.camera_id = cs.camera_id
+					WHERE left(c.camera_name, length($1)) = $1
+				)
+			`,
+			// Images.
+			`
+				DELETE FROM images
+				WHERE camera_id IN (
+					SELECT camera_id
+					FROM cameras
+					WHERE left(camera_name, length($1)) = $1
+				)
+			`,
+			// Camera subscriptions.
+			`
+				DELETE FROM camera_subscriptions
+				WHERE camera_id IN (
+					SELECT camera_id
+					FROM cameras
+					WHERE left(camera_name, length($1)) = $1
+				)
+			`,
+			// Subscriptions.
+			`
+				DELETE FROM subscriptions
+				WHERE left(subscription_name, length($1)) = $1
+			`,
+			// Models.
+			`
+				DELETE FROM models
+				WHERE left(model_name, length($1)) = $1
+			`,
+			// Cameras.
+			`
+				DELETE FROM cameras
+				WHERE left(camera_name, length($1)) = $1
+			`,
+		}
+
+		for _, query := range queries {
+			if _, err := db.pool.Exec(ctx, query, prefix); err != nil {
+				t.Errorf("clean up test data: %v", err)
+			}
+		}
+	})
 }

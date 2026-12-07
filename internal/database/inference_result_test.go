@@ -5,15 +5,30 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 func TestCreateInferenceResult(t *testing.T) {
 	db := newInferenceTaskTestDB(t)
+	prefix := uuid.NewString()
+	registerTestCleanup(t, db, prefix)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	taskID := createInferenceResultTestTask(t, db, ctx)
+	fixture := createInferenceTaskTestFixture(t, db, prefix)
+
+	taskID := createTestTask(
+		t,
+		db,
+		fixture.ImageID,
+		fixture.CameraSubscriptionID,
+		fixture.ModelID,
+		InferenceTaskStatusPending,
+		time.Now(),
+		nil,
+	)
 
 	result := InferenceResult{
 		TaskID:             taskID,
@@ -132,11 +147,24 @@ func TestCreateInferenceResult(t *testing.T) {
 
 func TestCreateInferenceResultWithoutDetections(t *testing.T) {
 	db := newInferenceTaskTestDB(t)
+	prefix := uuid.NewString()
+	registerTestCleanup(t, db, prefix)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	taskID := createInferenceResultTestTask(t, db, ctx)
+	fixture := createInferenceTaskTestFixture(t, db, prefix)
+
+	taskID := createTestTask(
+		t,
+		db,
+		fixture.ImageID,
+		fixture.CameraSubscriptionID,
+		fixture.ModelID,
+		InferenceTaskStatusPending,
+		time.Now(),
+		nil,
+	)
 
 	result := InferenceResult{
 		TaskID:             taskID,
@@ -194,11 +222,24 @@ func TestCreateInferenceResultWithoutDetections(t *testing.T) {
 
 func TestCreateInferenceResultRollsBackOnDetectionFailure(t *testing.T) {
 	db := newInferenceTaskTestDB(t)
+	prefix := uuid.NewString()
+	registerTestCleanup(t, db, prefix)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	taskID := createInferenceResultTestTask(t, db, ctx)
+	fixture := createInferenceTaskTestFixture(t, db, prefix)
+
+	taskID := createTestTask(
+		t,
+		db,
+		fixture.ImageID,
+		fixture.CameraSubscriptionID,
+		fixture.ModelID,
+		InferenceTaskStatusPending,
+		time.Now(),
+		nil,
+	)
 
 	result := InferenceResult{
 		TaskID:             taskID,
@@ -242,11 +283,24 @@ func TestCreateInferenceResultRollsBackOnDetectionFailure(t *testing.T) {
 
 func TestCreateInferenceResultAndCompleteTask(t *testing.T) {
 	db := newInferenceTaskTestDB(t)
+	prefix := uuid.NewString()
+	registerTestCleanup(t, db, prefix)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	taskID := createInferenceResultTestTask(t, db, ctx)
+	fixture := createInferenceTaskTestFixture(t, db, prefix)
+
+	taskID := createTestTask(
+		t,
+		db,
+		fixture.ImageID,
+		fixture.CameraSubscriptionID,
+		fixture.ModelID,
+		InferenceTaskStatusPending,
+		time.Now(),
+		nil,
+	)
 
 	result := InferenceResult{
 		TaskID:             taskID,
@@ -312,11 +366,24 @@ func TestCreateInferenceResultAndCompleteTask(t *testing.T) {
 
 func TestCreateInferenceResultAndCompleteTaskDuplicate(t *testing.T) {
 	db := newInferenceTaskTestDB(t)
+	prefix := uuid.NewString()
+	registerTestCleanup(t, db, prefix)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	taskID := createInferenceResultTestTask(t, db, ctx)
+	fixture := createInferenceTaskTestFixture(t, db, prefix)
+
+	taskID := createTestTask(
+		t,
+		db,
+		fixture.ImageID,
+		fixture.CameraSubscriptionID,
+		fixture.ModelID,
+		InferenceTaskStatusPending,
+		time.Now(),
+		nil,
+	)
 
 	firstResult := InferenceResult{
 		TaskID:             taskID,
@@ -440,11 +507,24 @@ func TestCreateInferenceResultAndCompleteTaskDuplicate(t *testing.T) {
 
 func TestCreateInferenceResultAndCompleteTaskRollsBackOnTaskUpdateFailure(t *testing.T) {
 	db := newInferenceTaskTestDB(t)
+	prefix := uuid.NewString()
+	registerTestCleanup(t, db, prefix)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	taskID := createInferenceResultTestTask(t, db, ctx)
+	fixture := createInferenceTaskTestFixture(t, db, prefix)
+
+	taskID := createTestTask(
+		t,
+		db,
+		fixture.ImageID,
+		fixture.CameraSubscriptionID,
+		fixture.ModelID,
+		InferenceTaskStatusPending,
+		time.Now(),
+		nil,
+	)
 
 	_, err := db.pool.Exec(ctx, `
 		CREATE OR REPLACE FUNCTION visp_test_fail_inference_task_update()

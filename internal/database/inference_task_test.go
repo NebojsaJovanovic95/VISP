@@ -14,7 +14,9 @@ import (
 
 func TestCreateInferenceTask(t *testing.T) {
 	db := newInferenceTaskTestDB(t)
-	task := createInferenceTaskTestFixture(t, db)
+	prefix := uuid.NewString()
+	registerTestCleanup(t, db, prefix)
+	task := createInferenceTaskTestFixture(t, db, prefix)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -23,14 +25,6 @@ func TestCreateInferenceTask(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create inference task: %v", err)
 	}
-
-	t.Cleanup(func() {
-		_, err := db.pool.Exec(context.Background(),
-			`DELETE FROM inference_tasks WHERE task_id = $1`, created.TaskID)
-		if err != nil {
-			t.Errorf("delete test inference task: %v", err)
-		}
-	})
 
 	if created.TaskID == "" {
 		t.Error("expected generated task ID")
@@ -65,40 +59,47 @@ func TestCreateInferenceTask(t *testing.T) {
 
 func TestGetInferenceTask(t *testing.T) {
 	db := newInferenceTaskTestDB(t)
-	task := createInferenceTaskTestFixture(t, db)
+
+	prefix := uuid.NewString()
+	registerTestCleanup(t, db, prefix)
+
+	fixture := createInferenceTaskTestFixture(t, db, prefix)
+
+	createdAt := time.Now()
+
+	taskID := createTestTask(
+		t,
+		db,
+		fixture.ImageID,
+		fixture.CameraSubscriptionID,
+		fixture.ModelID,
+		InferenceTaskStatusPending,
+		createdAt,
+		nil,
+	)
+
+	fixture.TaskID = taskID
+	fixture.CreatedAt = createdAt
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	created, err := db.CreateInferenceTask(ctx, task)
-	if err != nil {
-		t.Fatalf("create inference task: %v", err)
-	}
-
-	t.Cleanup(func() {
-		_, err := db.pool.Exec(context.Background(),
-			`DELETE FROM inference_tasks WHERE task_id = $1`, created.TaskID)
-		if err != nil {
-			t.Errorf("delete test inference task: %v", err)
-		}
-	})
-
-	retrieved, err := db.GetInferenceTask(ctx, created.TaskID)
+	retrieved, err := db.GetInferenceTask(ctx, taskID)
 	if err != nil {
 		t.Fatalf("get inference task: %v", err)
 	}
 
-	if retrieved.TaskID != created.TaskID {
-		t.Errorf("expected task ID %q, got %q", created.TaskID, retrieved.TaskID)
+	if retrieved.TaskID != fixture.TaskID {
+		t.Errorf("expected task ID %q, got %q", fixture.TaskID, retrieved.TaskID)
 	}
-	if retrieved.ImageID != task.ImageID {
-		t.Errorf("expected image ID %q, got %q", task.ImageID, retrieved.ImageID)
+	if retrieved.ImageID != fixture.ImageID {
+		t.Errorf("expected image ID %q, got %q", fixture.ImageID, retrieved.ImageID)
 	}
-	if retrieved.CameraSubscriptionID != task.CameraSubscriptionID {
-		t.Errorf("expected camera subscription ID %q, got %q", task.CameraSubscriptionID, retrieved.CameraSubscriptionID)
+	if retrieved.CameraSubscriptionID != fixture.CameraSubscriptionID {
+		t.Errorf("expected camera subscription ID %q, got %q", fixture.CameraSubscriptionID, retrieved.CameraSubscriptionID)
 	}
-	if retrieved.ModelID != task.ModelID {
-		t.Errorf("expected model ID %q, got %q", task.ModelID, retrieved.ModelID)
+	if retrieved.ModelID != fixture.ModelID {
+		t.Errorf("expected model ID %q, got %q", fixture.ModelID, retrieved.ModelID)
 	}
 	if retrieved.Status != InferenceTaskStatusPending {
 		t.Errorf("expected status %q, got %q", InferenceTaskStatusPending, retrieved.Status)
@@ -106,8 +107,8 @@ func TestGetInferenceTask(t *testing.T) {
 	if retrieved.RetryCount != 0 {
 		t.Errorf("expected retry count 0, got %d", retrieved.RetryCount)
 	}
-	if !retrieved.CreatedAt.Equal(created.CreatedAt) {
-		t.Errorf("expected created_at %v, got %v", created.CreatedAt, retrieved.CreatedAt)
+	if !retrieved.CreatedAt.Equal(fixture.CreatedAt) {
+		t.Errorf("expected created_at %v, got %v", fixture.CreatedAt, retrieved.CreatedAt)
 	}
 	if retrieved.SubmittedAt != nil {
 		t.Error("expected submitted_at to be nil for a pending task")
@@ -115,8 +116,8 @@ func TestGetInferenceTask(t *testing.T) {
 	if retrieved.CompletedAt != nil {
 		t.Error("expected completed_at to be nil for a pending task")
 	}
-	assertJSONEqual(t, "subscription snapshot", retrieved.SubscriptionSnapshot, task.SubscriptionSnapshot)
-	assertJSONEqual(t, "model snapshot", retrieved.ModelSnapshot, task.ModelSnapshot)
+	assertJSONEqual(t, "subscription snapshot", retrieved.SubscriptionSnapshot, fixture.SubscriptionSnapshot)
+	assertJSONEqual(t, "model snapshot", retrieved.ModelSnapshot, fixture.ModelSnapshot)
 }
 
 func TestGetInferenceTaskNotFound(t *testing.T) {
@@ -138,27 +139,24 @@ func TestGetInferenceTaskNotFound(t *testing.T) {
 func TestUpdateInferenceTaskStatus(t *testing.T) {
 	db := newInferenceTaskTestDB(t)
 
+	prefix := uuid.NewString()
+	registerTestCleanup(t, db, prefix)
+
+	fixture := createInferenceTaskTestFixture(t, db, prefix)
+
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	fixture := createInferenceTaskTestFixture(t, db)
-
-	created, err := db.CreateInferenceTask(ctx, fixture)
-	if err != nil {
-		t.Fatalf("create inference task: %v", err)
-	}
-
-	t.Cleanup(func() {
-		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cleanupCancel()
-
-		_, err := db.pool.Exec(cleanupCtx, `
-			DELETE FROM inference_tasks WHERE task_id = $1
-		`, created.TaskID)
-		if err != nil {
-			t.Errorf("delete inference task: %v", err)
-		}
-	})
+	taskID := createTestTask(
+		t,
+		db,
+		fixture.ImageID,
+		fixture.CameraSubscriptionID,
+		fixture.ModelID,
+		InferenceTaskStatusPending,
+		time.Now(),
+		nil,
+	)
 
 	tests := []struct {
 		name             string
@@ -189,11 +187,11 @@ func TestUpdateInferenceTaskStatus(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if err := db.UpdateInferenceTaskStatus(ctx, created.TaskID, tt.status); err != nil {
+			if err := db.UpdateInferenceTaskStatus(ctx, taskID, tt.status); err != nil {
 				t.Fatalf("update inference task status: %v", err)
 			}
 
-			updated, err := db.GetInferenceTask(ctx, created.TaskID)
+			updated, err := db.GetInferenceTask(ctx, taskID)
 			if err != nil {
 				t.Fatalf("get inference task: %v", err)
 			}
@@ -209,11 +207,11 @@ func TestUpdateInferenceTaskStatus(t *testing.T) {
 
 				firstSubmissionTime := *updated.SubmittedAt
 
-				if err := db.UpdateInferenceTaskStatus(ctx, created.TaskID, tt.status); err != nil {
+				if err := db.UpdateInferenceTaskStatus(ctx, taskID, tt.status); err != nil {
 					t.Fatalf("repeat inference task status update: %v", err)
 				}
 
-				updated, err = db.GetInferenceTask(ctx, created.TaskID)
+				updated, err = db.GetInferenceTask(ctx, taskID)
 				if err != nil {
 					t.Fatalf("get inference task after repeated update: %v", err)
 				}
@@ -260,35 +258,30 @@ func TestUpdateInferenceTaskStatusInvalid(t *testing.T) {
 
 func TestUpdateInferenceTaskRetryCount(t *testing.T) {
 	db := newInferenceTaskTestDB(t)
+	prefix := uuid.NewString()
+	registerTestCleanup(t, db, prefix)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	fixture := createInferenceTaskTestFixture(t, db)
+	fixture := createInferenceTaskTestFixture(t, db, prefix)
 
-	created, err := db.CreateInferenceTask(ctx, fixture)
-	if err != nil {
-		t.Fatalf("create inference task: %v", err)
-	}
-
-	t.Cleanup(func() {
-		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cleanupCancel()
-
-		_, err := db.pool.Exec(cleanupCtx, `
-			DELETE FROM inference_tasks WHERE task_id = $1
-		`, created.TaskID)
-		if err != nil {
-			t.Errorf("delete inference task: %v", err)
-		}
-	})
-
+	taskID := createTestTask(
+		t,
+		db,
+		fixture.ImageID,
+		fixture.CameraSubscriptionID,
+		fixture.ModelID,
+		InferenceTaskStatusPending,
+		time.Now(),
+		nil,
+	)
 	// Record the retry count.
-	if err := db.UpdateInferenceTaskRetryCount(ctx, created.TaskID, 3); err != nil {
+	if err := db.UpdateInferenceTaskRetryCount(ctx, taskID, 3); err != nil {
 		t.Fatalf("update inference task retry count: %v", err)
 	}
 
-	task, err := db.GetInferenceTask(ctx, created.TaskID)
+	task, err := db.GetInferenceTask(ctx, taskID)
 	if err != nil {
 		t.Fatalf("get inference task: %v", err)
 	}
@@ -298,11 +291,11 @@ func TestUpdateInferenceTaskRetryCount(t *testing.T) {
 	}
 
 	// Verify that the count can be overwritten.
-	if err := db.UpdateInferenceTaskRetryCount(ctx, created.TaskID, 5); err != nil {
+	if err := db.UpdateInferenceTaskRetryCount(ctx, taskID, 5); err != nil {
 		t.Fatalf("update inference task retry count: %v", err)
 	}
 
-	task, err = db.GetInferenceTask(ctx, created.TaskID)
+	task, err = db.GetInferenceTask(ctx, taskID)
 	if err != nil {
 		t.Fatalf("get inference task: %v", err)
 	}
@@ -312,12 +305,12 @@ func TestUpdateInferenceTaskRetryCount(t *testing.T) {
 	}
 
 	// Negative retry counts must be rejected.
-	if err := db.UpdateInferenceTaskRetryCount(ctx, created.TaskID, -1); err == nil {
+	if err := db.UpdateInferenceTaskRetryCount(ctx, taskID, -1); err == nil {
 		t.Fatal("expected error for negative retry count")
 	}
 
 	// Verify that the existing count was not changed.
-	task, err = db.GetInferenceTask(ctx, created.TaskID)
+	task, err = db.GetInferenceTask(ctx, taskID)
 	if err != nil {
 		t.Fatalf("get inference task: %v", err)
 	}
@@ -337,62 +330,6 @@ func TestUpdateInferenceTaskStatusNotFound(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error when updating nonexistent inference task")
 	}
-}
-
-func registerInferenceTaskTestCleanup(t *testing.T, db *Database, prefix string) {
-	t.Helper()
-
-	t.Cleanup(func() {
-		ctx := context.Background()
-		pattern := prefix + "%"
-
-		queries := []string{
-			`
-				DELETE FROM inference_tasks
-				WHERE camera_subscription_id IN (
-					SELECT cs.camera_subscription_id
-					FROM camera_subscriptions cs
-					JOIN cameras c ON c.camera_id = cs.camera_id
-					WHERE c.camera_name LIKE $1
-				)
-			`,
-			`
-				DELETE FROM images
-				WHERE camera_id IN (
-					SELECT camera_id
-					FROM cameras
-					WHERE camera_name LIKE $1
-				)
-			`,
-			`
-				DELETE FROM camera_subscriptions
-				WHERE camera_id IN (
-					SELECT camera_id
-					FROM cameras
-					WHERE camera_name LIKE $1
-				)
-			`,
-			`
-				DELETE FROM subscriptions
-				WHERE subscription_name LIKE $1
-			`,
-			`
-				DELETE FROM models
-				WHERE model_name LIKE $1
-			`,
-			`
-				DELETE FROM cameras
-				WHERE camera_name LIKE $1
-			`,
-		}
-
-		for _, query := range queries {
-			if _, err := db.pool.Exec(ctx, query, pattern); err != nil {
-				t.Errorf("clean up camera subscription test data: %v", err)
-				return
-			}
-		}
-	})
 }
 
 func assertJSONEqual(t *testing.T, name string, got, want []byte) {

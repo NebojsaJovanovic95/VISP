@@ -14,56 +14,56 @@ func TestGetCameraSubscriptionDetailsByCameraID(t *testing.T) {
 	ctx := context.Background()
 
 	prefix := "camera-subscription-test-" + uuid.NewString() + "-"
-	registerCameraSubscriptionTestCleanup(t, db, prefix)
+	registerTestCleanup(t, db, prefix)
 
 	// Create cameras.
-	cameraID := createCameraSubscriptionTestCamera(t, db, prefix+"camera")
-	otherCameraID := createCameraSubscriptionTestCamera(t, db, prefix+"other-camera")
+	cameraID := createTestCamera(t, db, prefix+"camera")
+	otherCameraID := createTestCamera(t, db, prefix+"other-camera")
 
 	// Create models.
-	activeModelID := createCameraSubscriptionTestModel(
+	activeModelID := createTestModel(
 		t, db, prefix+"active-model", "active",
 	)
-	inactiveModelID := createCameraSubscriptionTestModel(
+	inactiveModelID := createTestModel(
 		t, db, prefix+"inactive-model", "inactive",
 	)
 
 	// Create subscriptions.
-	subscriptionWithTaskID := createCameraSubscriptionTestSubscription(
+	subscriptionWithTaskID := createTestSubscription(
 		t, db, prefix+"subscription-with-task", activeModelID, "active", "2 minutes",
 	)
-	subscriptionWithoutTaskID := createCameraSubscriptionTestSubscription(
+	subscriptionWithoutTaskID := createTestSubscription(
 		t, db, prefix+"subscription-without-task", activeModelID, "active", "",
 	)
-	inactiveAssignmentSubscriptionID := createCameraSubscriptionTestSubscription(
+	inactiveAssignmentSubscriptionID := createTestSubscription(
 		t, db, prefix+"inactive-assignment-subscription", activeModelID, "active", "",
 	)
-	inactiveSubscriptionID := createCameraSubscriptionTestSubscription(
+	inactiveSubscriptionID := createTestSubscription(
 		t, db, prefix+"inactive-subscription", activeModelID, "inactive", "",
 	)
-	inactiveModelSubscriptionID := createCameraSubscriptionTestSubscription(
+	inactiveModelSubscriptionID := createTestSubscription(
 		t, db, prefix+"inactive-model-subscription", inactiveModelID, "active", "",
 	)
 
 	// Create CameraSubscription assignments for the requested camera.
-	assignmentWithTaskID := createCameraSubscriptionTestAssignment(
+	assignmentWithTaskID := createTestCameraSubscription(
 		t, db, cameraID, subscriptionWithTaskID, "active",
 	)
-	assignmentWithoutTaskID := createCameraSubscriptionTestAssignment(
+	assignmentWithoutTaskID := createTestCameraSubscription(
 		t, db, cameraID, subscriptionWithoutTaskID, "active",
 	)
-	createCameraSubscriptionTestAssignment(
+	createTestCameraSubscription(
 		t, db, cameraID, inactiveAssignmentSubscriptionID, "inactive",
 	)
-	createCameraSubscriptionTestAssignment(
+	createTestCameraSubscription(
 		t, db, cameraID, inactiveSubscriptionID, "active",
 	)
-	createCameraSubscriptionTestAssignment(
+	createTestCameraSubscription(
 		t, db, cameraID, inactiveModelSubscriptionID, "active",
 	)
 
 	// Create an active assignment for a different camera.
-	createCameraSubscriptionTestAssignment(
+	createTestCameraSubscription(
 		t, db, otherCameraID, subscriptionWithTaskID, "active",
 	)
 
@@ -74,10 +74,17 @@ func TestGetCameraSubscriptionDetailsByCameraID(t *testing.T) {
 	latestTaskCreatedAt := olderTaskCreatedAt.Add(30 * time.Second)
 	olderTaskSubmittedAt := olderTaskCreatedAt.Add(time.Second)
 
-	createCameraSubscriptionTestTask(
+	olderImageID := createTestImage(
+		t, db, prefix, cameraID, olderTaskCreatedAt,
+	)
+
+	latestImageID := createTestImage(
+		t, db, prefix, cameraID, latestTaskCreatedAt,
+	)
+	createTestTask(
 		t,
 		db,
-		prefix,
+		olderImageID,
 		assignmentWithTaskID,
 		activeModelID,
 		"submitted",
@@ -87,10 +94,10 @@ func TestGetCameraSubscriptionDetailsByCameraID(t *testing.T) {
 
 	// This pending task is newer but has not been submitted.
 	// It must still be used as the latest task for scheduling.
-	createCameraSubscriptionTestTask(
+	createTestTask(
 		t,
 		db,
-		prefix,
+		latestImageID,
 		assignmentWithTaskID,
 		activeModelID,
 		"pending",
@@ -225,9 +232,9 @@ func TestGetCameraSubscriptionDetailsByCameraIDNoAssignments(t *testing.T) {
 	ctx := context.Background()
 
 	prefix := "camera-subscription-empty-test-" + uuid.NewString() + "-"
-	registerCameraSubscriptionTestCleanup(t, db, prefix)
+	registerTestCleanup(t, db, prefix)
 
-	cameraID := createCameraSubscriptionTestCamera(t, db, prefix+"camera")
+	cameraID := createTestCamera(t, db, prefix+"camera")
 
 	assignments, err := db.GetCameraSubscriptionDetailsByCameraID(ctx, cameraID)
 	if err != nil {
