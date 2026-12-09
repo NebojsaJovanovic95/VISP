@@ -12,6 +12,7 @@ The milestones follow the initial software architecture and focus on delivering 
 **Objective:** Establish the development foundation for the Go-based VISP platform.
 
 **Deliverables:**
+
 - [x] Initialize the Go module using the VISP repository module path.
 - [x] Establish the initial repository structure.
 - [x] Create independent application entry points for VISP Server and Camera Acquisition.
@@ -32,6 +33,7 @@ The milestones follow the initial software architecture and focus on delivering 
 **Objective:** Establish PostgreSQL as the platform's structured data store.
 
 **Deliverables:**
+
 - [x] Configure PostgreSQL for local development.
 - [x] Establish database connection management in the VISP Server.
 - [x] Implement Goose database migrations.
@@ -53,6 +55,7 @@ The milestones follow the initial software architecture and focus on delivering 
 Establish the VISP Server as the central application component responsible for configuration, database connectivity, HTTP API access, and application lifecycle management.
 
 **Deliverables:**
+
 - [x] Implement centralized application configuration.
 - [x] Initialize PostgreSQL connection pool through the database package.
 - [x] Establish HTTP server startup and lifecycle management.
@@ -66,6 +69,7 @@ Establish the VISP Server as the central application component responsible for c
 - [x] Verify application formatting, tests, static analysis, and builds.
 
 **Completion Criteria:**
+
 - VISP Server starts successfully using application configuration.
 - PostgreSQL connectivity is established during startup.
 - Health endpoint responds successfully.
@@ -86,6 +90,7 @@ Establish the VISP Server as the central application component responsible for c
 **Status:** Complete
 
 **Deliverables:**
+
 - [x] Establish the Camera Acquisition Go application.
 - [x] Implement RTSP connections using gortsplib.
 - [x] Implement video decoding and frame extraction.
@@ -97,6 +102,7 @@ Establish the VISP Server as the central application component responsible for c
 **Status:** Complete
 
 **Deliverables:**
+
 - [x] Implement the Server frame-submission endpoint (`POST /api/frames`).
 - [x] Validate incoming frame metadata and image data.
 - [x] Implement the Acquisition HTTP client for frame submission.
@@ -113,11 +119,13 @@ Establish the VISP Server as the central application component responsible for c
 **Status:** Completed
 
 **Deliverables:**
+
 - [x] Implement periodic heartbeat reporting from Camera Acquisition to the VISP Server.
 - [x] Implement a Server endpoint to receive component heartbeats.
 - [x] Log received heartbeats on the VISP Server.
 
 **Completion Criteria:**
+
 - [x] Camera Acquisition periodically sends heartbeat requests to the VISP Server.
 - [x] The VISP Server successfully receives heartbeat requests.
 - [x] Heartbeat reporting stops cleanly when Camera Acquisition shuts down.
@@ -125,6 +133,7 @@ Establish the VISP Server as the central application component responsible for c
 - [x] Live integration testing confirms heartbeat requests are received by the VISP Server.
 
 **Implementation Notes:**
+
 - Camera Acquisition sends a heartbeat every 30 seconds using `POST /api/heartbeat`.
 - The Server logs each received heartbeat.
 - Heartbeat reporting is independent of individual camera connection status.
@@ -137,11 +146,13 @@ Establish the VISP Server as the central application component responsible for c
 **Status:** Completed
 
 **Deliverables:**
+
 - [x] Implement individual camera connection and health reporting.
 - [x] Report camera connection failures to the VISP Server.
 - [x] Receive and log individual camera operational status in the VISP Server.
 
 **Completion Criteria:**
+
 - [x] Camera Acquisition retrieves its configuration from the VISP Server.
 - [x] Active cameras can be connected to and frames can be acquired.
 - [x] Acquired frames and capture metadata can be submitted to the VISP Server.
@@ -150,6 +161,7 @@ Establish the VISP Server as the central application component responsible for c
 - [x] Automated tests pass and the component builds successfully.
 
 **Implementation Notes:**
+
 - Camera Acquisition reports `connected` after successful RTSP playback startup.
 - Unexpected RTSP failures are reported as `disconnected`, including the associated error.
 - The VISP Server receives and logs camera status reports. Persistent status tracking is not implemented.
@@ -162,6 +174,7 @@ Establish the VISP Server as the central application component responsible for c
 **Objective:** Implement image storage and retrieval using S3-compatible object storage.
 
 ### Milestone 5A – Object Storage Integration
+
 **Status:** Completed
 
 - [x] Establish the object storage service for local development.
@@ -170,6 +183,7 @@ Establish the VISP Server as the central application component responsible for c
 - [x] Verify that the VISP Server can successfully communicate with object storage.
 
 ### Milestone 5B – Image Upload
+
 **Status:** Completed
 
 - [x] Implement image upload to object storage.
@@ -177,6 +191,7 @@ Establish the VISP Server as the central application component responsible for c
 - [x] Integrate image uploads into the existing frame submission workflow.
 
 ### Milestone 5C – Image Metadata
+
 **Status:** Completed
 
 - [x] Implement image metadata persistence in PostgreSQL.
@@ -186,6 +201,7 @@ Establish the VISP Server as the central application component responsible for c
 - [x] Verify image metadata persistence and camera associations through automated tests.
 
 ### Milestone 5D – Image Retrieval
+
 **Status:** Completed
 
 - [x] Implement image metadata lookup by image ID.
@@ -195,6 +211,7 @@ Establish the VISP Server as the central application component responsible for c
 - [x] Verify successful retrieval and error handling through automated tests.
 
 ### Milestone 5E – Image Retention
+
 **Status:** Completed
 
 - [x] Establish the initial image-saving behaviour.
@@ -210,6 +227,7 @@ Establish the VISP Server as the central application component responsible for c
 The Inference Engine implements a contract; it does not implement VISP. It must not access the VISP database or depend on the Server API. Its only integration points are RabbitMQ and S3-compatible File Storage.
 
 ### Milestone 6A – RabbitMQ Foundation and Configuration
+
 **Status:** Completed
 
 - [x] Add RabbitMQ configuration and environment variable validation.
@@ -220,6 +238,7 @@ The Inference Engine implements a contract; it does not implement VISP. It must 
 - [x] Verify connection cleanup when the Server shuts down.
 
 ### 6B – Messaging Contracts and Topology
+
 **Status:** Completed
 
 - [x] Define the inference job message contract.
@@ -232,6 +251,7 @@ The Inference Engine implements a contract; it does not implement VISP. It must 
 - [x] Verify that jobs and results can be exchanged using the defined contracts.
 
 ### 6C – Inference Task Database Operations
+
 **Status:** Completed
 
 - [x] Review the existing inference task and result schema against the intended workflow.
@@ -454,8 +474,8 @@ Deferred: See Punch Item 5 — Inference Task Retry and Automatic Recovery.
 - Configuration will be supplied to the Engine, but only hard-coded values will be used for this step.
 
 - [x] Establish the independent Inference Engine application.
-- [ ] Implement configuration for RabbitMQ.
-- [ ] Implement configuration for Seaweed (S3-compatible) File Storage.
+- [x] Implement configuration for RabbitMQ.
+- [x] Implement configuration for Seaweed (S3-compatible) File Storage.
 - [ ] Implement configuration for the Engine.
 - [ ] Deploy the Inference Engine with supplied configuration.
 
@@ -507,6 +527,7 @@ Deferred: See Punch Item 5 — Inference Task Retry and Automatic Recovery.
 **Objective:** Implement the retrieval and presentation of persisted inference results and detections through the VISP Server API.
 
 Deliverables:
+
 - Implement standard inference result retrieval.
 - Implement detailed inference result retrieval, including associated detections and metadata.
 - Implement detection queries by camera, time range, object class, and confidence.
@@ -523,6 +544,7 @@ Deliverables:
 **Objective:** Validate the complete platform and prepare the initial deployment.
 
 Deliverables:
+
 - Integrate all platform components.
 - Implement the Compose-compatible deployment configuration.
 - Verify communication between independent components.

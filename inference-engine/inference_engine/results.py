@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 @dataclass(frozen=True)
 class Detection:
-    class_id: int
+    class_id: str
     class_name: str
     confidence: float
     x_min: float

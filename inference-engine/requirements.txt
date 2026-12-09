@@ -1,2 +1,4 @@
+boto3==1.44.22
+mypy-boto3-s3==1.44.14
 pika==1.5.1
 pytest

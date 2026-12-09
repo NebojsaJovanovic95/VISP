@@ -60,6 +60,7 @@ run-engine:
 	S3_BUCKET="$$S3_BUCKET" \
 	S3_ACCESS_KEY="$$S3_ACCESS_KEY" \
 	S3_SECRET_KEY="$$S3_SECRET_KEY" \
+	TEST_MODEL_ID="$$TEST_MODEL_ID"
 	MODEL_REFERENCE="$$MODEL_REFERENCE" \
 	.venv/bin/python -m inference_engine.main
 

@@ -4,7 +4,7 @@ from collections.abc import Callable
 import pika
 from pika.adapters.thread_safe_connection import Channel, Connection
 
-from inference_engine.config import Config
+from inference_engine.config import RabbitMQConfig
 from inference_engine.jobs import InferenceJob, decode_job
 from inference_engine.results import InferenceResult, encode_result
 
@@ -14,7 +14,7 @@ RESULTS_ROUTING_KEY = "inference.result"
 
 
 class RabbitMQClient:
-    def __init__(self, config: Config) -> None:
+    def __init__(self, config: RabbitMQConfig) -> None:
         self._config = config
         self._connection: Connection | None = None
         self._consumer_channel: Channel | None = None
@@ -27,7 +27,7 @@ class RabbitMQClient:
         self._publisher_returns: set[str] = set()
 
     def connect(self) -> None:
-        parameters = pika.URLParameters(self._config.rabbitmq_url)
+        parameters = pika.URLParameters(self._config.url)
         self._connection = Connection(parameters)
 
         self._consumer_channel = self._connection.channel()
@@ -90,8 +90,8 @@ class RabbitMQClient:
 
         queue_name = f"{JOBS_EXCHANGE}.{self._config.model_id}"
 
-        channel.queue_declare(queue=queue_name, durable=True)
-        channel.queue_bind(
+        channel.queue_declare(queue=queue_name, durable=True)  # pyright: ignore[reportUnknownMemberType]
+        channel.queue_bind(  # pyright: ignore[reportUnknownMemberType]
             exchange=JOBS_EXCHANGE,
             queue=queue_name,
             routing_key=self._config.model_id,
@@ -101,7 +101,7 @@ class RabbitMQClient:
         channel = self._publisher_channel
         assert channel is not None
 
-        channel.exchange_declare(
+        channel.exchange_declare(  # pyright: ignore[reportUnknownMemberType]
             exchange=RESULTS_EXCHANGE,
             exchange_type="direct",
             durable=True,
@@ -128,16 +128,13 @@ class RabbitMQClient:
             if task_id in self._publisher_returns:
                 self._publisher_returns.remove(task_id)
 
-            if task_id in self._publisher_nacks:
-                self._publisher_nacks.remove(task_id)
-
             delivery_tag = channel.next_publish_seq_no
             assert delivery_tag is not None
 
             self._pending_publish_tags.add(delivery_tag)
 
         try:
-            channel.basic_publish(
+            channel.basic_publish(  # pyright: ignore[reportUnknownMemberType]
                 exchange=RESULTS_EXCHANGE,
                 routing_key=routing_key,
                 body=encode_result(result),
@@ -195,7 +192,11 @@ class RabbitMQClient:
             properties: pika.BasicProperties,
             body: bytes,
         ) -> None:
-            job = decode_job(body, properties.correlation_id, self._config.model_id)
+            correlation_id = properties.correlation_id
+            if correlation_id is not None and not isinstance(correlation_id, str):
+                raise ValueError("Invalid correlation_id: expected a string")
+
+            job = decode_job(body, correlation_id, self._config.model_id)
 
             if job.model_id != self._config.model_id:
                 raise ValueError(
@@ -203,9 +204,13 @@ class RabbitMQClient:
                     f"configured model_id {self._config.model_id!r}"
                 )
 
-            on_job(job, method.delivery_tag)
+            delivery_tag = method.delivery_tag
+            if delivery_tag is None:
+                raise ValueError("Missing delivery tag")
 
-        self._consumer_tag = channel.basic_consume(
+            on_job(job, delivery_tag)
+
+        self._consumer_tag = channel.basic_consume(  # pyright: ignore[reportUnknownMemberType]
             queue=queue_name,
             on_message_callback=on_message,
             auto_ack=False,
@@ -216,7 +221,7 @@ class RabbitMQClient:
         assert channel is not None
 
         if self._consumer_tag is not None:
-            channel.basic_cancel(self._consumer_tag)
+            channel.basic_cancel(self._consumer_tag)  # pyright: ignore[reportUnknownMemberType]
             self._consumer_tag = None
 
     def close(self) -> None:
