@@ -1,6 +1,6 @@
 import json
 from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 
 @dataclass(frozen=True)
@@ -30,7 +30,7 @@ def create_completed_result(
     return InferenceResult(
         task_id=task_id,
         status="completed",
-        completed_at=datetime.now(timezone.utc),
+        completed_at=datetime.now(UTC),
         processing_duration=processing_duration_ns,
         detections=[],
     )
@@ -38,8 +38,6 @@ def create_completed_result(
 
 def encode_result(result: InferenceResult) -> bytes:
     payload = asdict(result)
-    payload["completed_at"] = (
-        result.completed_at.isoformat().replace("+00:00", "Z")
-    )
+    payload["completed_at"] = result.completed_at.isoformat().replace("+00:00", "Z")
 
     return json.dumps(payload).encode("utf-8")

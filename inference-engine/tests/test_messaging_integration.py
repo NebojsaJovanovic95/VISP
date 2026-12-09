@@ -26,10 +26,7 @@ def test_rabbitmq_connection_and_topology():
         assert client._consumer_channel.is_open
         assert client._publisher_channel.is_open
     finally:
-        if (
-            client._consumer_channel is not None
-            and client._consumer_channel.is_open
-        ):
+        if client._consumer_channel is not None and client._consumer_channel.is_open:
             client._consumer_channel.queue_delete(
                 queue=f"visp.inference.jobs.{config.model_id}"
             )

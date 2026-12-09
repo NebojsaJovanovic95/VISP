@@ -11,6 +11,7 @@ def handle_job(rabbitmq: RabbitMQClient, job, delivery_tag: int):
     rabbitmq.publish_result(result)
     rabbitmq.acknowledge_job(delivery_tag)
 
+
 def start_engine(rabbitmq: RabbitMQClient):
     def on_job(job, delivery_tag):
         handle_job(rabbitmq, job, delivery_tag)

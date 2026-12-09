@@ -65,13 +65,8 @@ def test_consume_inference_job():
         assert isinstance(delivery_tag, int)
 
     finally:
-        if (
-            client._consumer_channel is not None
-            and client._consumer_channel.is_open
-        ):
+        if client._consumer_channel is not None and client._consumer_channel.is_open:
             client.stop_consuming()
-            client._consumer_channel.queue_delete(
-                queue=f"{JOBS_EXCHANGE}.{model_id}"
-            )
+            client._consumer_channel.queue_delete(queue=f"{JOBS_EXCHANGE}.{model_id}")
 
         client.close()

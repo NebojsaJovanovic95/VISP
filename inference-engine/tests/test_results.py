@@ -1,5 +1,5 @@
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from inference_engine.results import (
     InferenceResult,
@@ -16,7 +16,7 @@ def test_create_completed_result():
 
     assert result.task_id == "task-123"
     assert result.status == "completed"
-    assert result.completed_at.tzinfo == timezone.utc
+    assert result.completed_at.tzinfo == UTC
     assert result.processing_duration == 1500000
     assert result.detections == []
 
@@ -25,9 +25,7 @@ def test_encode_result():
     result = InferenceResult(
         task_id="task-123",
         status="completed",
-        completed_at=datetime(
-            2026, 12, 4, 15, 30, 0, tzinfo=timezone.utc
-        ),
+        completed_at=datetime(2026, 12, 4, 15, 30, 0, tzinfo=UTC),
         processing_duration=1500000,
         detections=[],
     )
@@ -49,7 +47,7 @@ def test_encode_result_includes_detection_fields():
     result = InferenceResult(
         task_id="task-123",
         status="completed",
-        completed_at=datetime.now(timezone.utc),
+        completed_at=datetime.now(UTC),
         processing_duration=1500000,
         detections=[
             Detection(

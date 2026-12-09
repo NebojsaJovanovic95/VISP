@@ -26,7 +26,9 @@ def load_config() -> Config:
 
     missing = [name for name, value in required.items() if not value]
     if missing:
-        raise ValueError(f"Required environment variables are missing: {', '.join(missing)}")
+        raise ValueError(
+            f"Required environment variables are missing: {', '.join(missing)}"
+        )
 
     return Config(
         rabbitmq_url=required["VISP_RABBITMQ_URL"],

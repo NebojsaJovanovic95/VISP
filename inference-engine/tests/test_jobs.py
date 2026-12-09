@@ -4,7 +4,6 @@ import pytest
 
 from inference_engine.jobs import InferenceJob, decode_job
 
-
 TASK_ID = "task-123"
 MODEL_ID = "model-456"
 IMAGE_REFERENCE = "frames/image-789.png"
@@ -69,7 +68,11 @@ def test_decode_job_rejects_invalid_json_or_structure(body):
 
 def test_decode_job_rejects_missing_fields():
     with pytest.raises(ValueError, match="task_id is required"):
-        decode_job(b'{"model_id":"model-456","image_reference":"frames/image.png"}', TASK_ID, MODEL_ID)
+        decode_job(
+            b'{"model_id":"model-456","image_reference":"frames/image.png"}',
+            TASK_ID,
+            MODEL_ID,
+        )
 
 
 def test_decode_job_rejects_mismatched_correlation_id():

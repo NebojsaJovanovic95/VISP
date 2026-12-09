@@ -1,0 +1,16 @@
+[tool.ruff]
+line-length = 88
+target-version = "py314"
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "F",    # Pyflakes
+    "I",    # Import sorting
+    "B",    # Bugbear
+    "UP",   # Modern Python syntax
+    "SIM",  # Simplification
+]
+
+[tool.ruff.format]
+quote-style = "double"

@@ -1,15 +1,14 @@
 import json
 import os
 import uuid
-from datetime import datetime, timezone
 
 import pika
 import pytest
 
 from inference_engine.config import Config
 from inference_engine.messaging import (
-    RabbitMQClient,
     RESULTS_EXCHANGE,
+    RabbitMQClient,
 )
 from inference_engine.results import create_completed_result
 
@@ -73,10 +72,7 @@ def test_publish_inference_result():
         if test_channel is not None and test_channel.is_open:
             test_channel.queue_delete(queue=queue_name)
 
-        if (
-            client._consumer_channel is not None
-            and client._consumer_channel.is_open
-        ):
+        if client._consumer_channel is not None and client._consumer_channel.is_open:
             client._consumer_channel.queue_delete(
                 queue=f"visp.inference.jobs.{config.model_id}"
             )
