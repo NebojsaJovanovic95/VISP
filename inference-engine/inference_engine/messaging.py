@@ -121,9 +121,9 @@ class RabbitMQClient:
 
         with self._publisher_condition:
             self._publisher_returns.discard(task_id)
-            self._publisher_nacks.discard(channel.next_publish_seq_no)
 
             delivery_tag = channel.next_publish_seq_no
+            self._publisher_nacks.discard(delivery_tag)
             self._pending_publish_tags.add(delivery_tag)
 
         try:
@@ -184,9 +184,14 @@ class RabbitMQClient:
             properties: pika.BasicProperties,
             body: bytes,
         ) -> None:
+            correlation_id = properties.correlation_id
+
+            if correlation_id is None:
+                raise ValueError("Inference job is missing its correlation ID")
+
             job = decode_job(
                 body,
-                properties.correlation_id,
+                correlation_id,
                 self._config.model_id,
             )
 
@@ -205,10 +210,12 @@ class RabbitMQClient:
         )
 
     def stop_consuming(self) -> None:
-        if self._consumer_tag is not None:
-            assert self._consumer_channel is not None
-            self._consumer_channel.basic_cancel(self._consumer_tag)
-            self._consumer_tag = None
+        if self._consumer_tag is None:
+            return
+
+        assert self._consumer_channel is not None
+        self._consumer_channel.basic_cancel(self._consumer_tag)
+        self._consumer_tag = None
 
     def close(self) -> None:
         if self._connection is not None and self._connection.is_open:
