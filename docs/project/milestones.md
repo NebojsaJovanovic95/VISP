@@ -446,17 +446,59 @@ Deferred: See Punch Item 5 — Inference Task Retry and Automatic Recovery.
 
 **Objective:** Implement the initial independent Python-based Inference Engine, adhering to the messaging and storage contracts established by VISP.
 
-Deliverables:
-- Establish the independent Inference Engine application.
-- Implement configuration for RabbitMQ and S3-compatible File Storage.
-- Connect to RabbitMQ and consume inference jobs using the defined messaging contract.
-- Retrieve input images directly from S3-compatible File Storage using the supplied image reference.
-- Load and execute the initial predefined computer vision model.
-- Format inference results according to the defined result contract.
-- Publish inference results through RabbitMQ.
-- Implement appropriate message acknowledgement and processing failure behaviour.
-- Report engine health and processing status.
-- Verify that the Engine operates without access to the VISP database or direct dependency on the VISP Server API.
+### Milestone 7A – Setup and Config
+
+**Objective:** Establish bare-bones Inference Engine setup and configuration.
+
+- Package structure and testing already initiated in the Banana Inference Engine step will be reused and expanded.
+- Configuration will be supplied to the Engine, but only hard-coded values will be used for this step.
+
+- [x] Establish the independent Inference Engine application.
+- [ ] Implement configuration for RabbitMQ.
+- [ ] Implement configuration for Seaweed (S3-compatible) File Storage.
+- [ ] Implement configuration for the Engine.
+- [ ] Deploy the Inference Engine with supplied configuration.
+
+### Milestone 7B – Messaging
+
+**Objective:** Verify and expand the messaging implementation started for the Banana Inference Engine.
+
+- [ ] Establish connection to RabbitMQ with supplied configuration.
+- [ ] Consume inference jobs using the defined messaging contract.
+- [ ] Format inference results according to the defined result contract.
+- [ ] Publish inference results through RabbitMQ.
+- [ ] Implement appropriate message acknowledgement and processing failure behaviour.
+
+### Milestone 7C – S3 Resource Fetch
+
+**Objective:** Establish a storage package that uses supplied Seaweed (S3-compatible storage) configuration to retrieve images based on the supplied image reference.
+
+- [ ] Establish connection to Seaweed with supplied configuration.
+- [ ] Retrieve input images directly from S3-compatible File Storage using the supplied image reference.
+- [ ] Manage the retrieved image resource throughout inference processing.
+- [ ] Supply the image resource to Engine execution.
+
+### Milestone 7D – Model Selection
+
+**Objective:** Select the initial computer vision model and establish its requirements for integration into the Inference Engine.
+
+- [ ] Evaluate and select the initial computer vision model.
+- [ ] Identify required dependencies and runtime.
+- [ ] Identify model artifacts and configuration requirements.
+- [ ] Identify any required adjustments to the Python package structure.
+
+### Milestone 7E – Inference Engine
+
+**Objective:** Implement the Inference Engine package around the selected model. The Engine will load and operate a single model according to its supplied configuration.
+
+- [ ] Establish the Engine package for the selected model.
+- [ ] Load the model using the supplied configuration.
+- [ ] Implement inference execution.
+- [ ] Integrate image resources from Milestone 7C.
+- [ ] Format inference results according to the established result contract.
+- [ ] Report Engine health and processing status.
+- [ ] Implement processing failure handling and appropriate message acknowledgement.
+- [ ] Verify that the Engine operates without access to the VISP database or direct dependency on the VISP Server API.
 
 **Outcome:** Inference jobs can be processed independently by the Python Inference Engine, with results returned to the VISP Server through the established messaging contract.
 

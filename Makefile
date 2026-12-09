@@ -2,7 +2,9 @@
 	run-s3 run-rabbitmq stop-rabbitmq \
 	check-rabbitmq check-storage check-dependencies \
 	migrate-up migrate-down \
-	test-storage-integration
+	test-storage-integration \
+	run-engine
+
 
 load-env:
 	@set -a; . ./.env; set +a; \
@@ -48,6 +50,18 @@ run-server:
 run-acquisition:
 	go build -o bin/camera-acquisition ./cmd/camera-acquisition
 	./bin/camera-acquisition
+
+run-engine:
+	@set -a; . ./.env; set +a; \
+	cd inference-engine && \
+	VISP_RABBITMQ_URL="$$VISP_RABBITMQ_URL" \
+	S3_ENDPOINT="$$S3_ENDPOINT" \
+	S3_REGION="$$S3_REGION" \
+	S3_BUCKET="$$S3_BUCKET" \
+	S3_ACCESS_KEY="$$S3_ACCESS_KEY" \
+	S3_SECRET_KEY="$$S3_SECRET_KEY" \
+	MODEL_REFERENCE="$$MODEL_REFERENCE" \
+	.venv/bin/python -m inference_engine.main
 
 test-storage-integration:
 	@set -a; . ./.env; set +a; VISP_S3_INTEGRATION_TEST=1 go test ./internal/storage -run TestS3Integration -v
