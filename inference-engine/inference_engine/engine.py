@@ -1,20 +1,21 @@
-from inference_engine.jobs import InferenceJob
-from inference_engine.messaging import RabbitMQClient
-from inference_engine.results import create_completed_result
+from PIL import Image
+
+from inference_engine.config import EngineConfig
 
 
-def handle_job(rabbitmq: RabbitMQClient, job: InferenceJob, delivery_tag: int):
-    result = create_completed_result(
-        task_id=job.task_id,
-        processing_duration_ns=0,
-    )
+class Model:
+    def __init__(self, config: EngineConfig) -> None:
+        self._model_id: str = config.model_id
 
-    rabbitmq.publish_result(result)
-    rabbitmq.acknowledge_job(delivery_tag)
+        self._load(config.model_reference)
+
+    def _load(self, reference: str) -> None:
+        pass
+
+    def predict(self, image: Image.Image):
+        pass
 
 
-def start_engine(rabbitmq: RabbitMQClient):
-    def on_job(job: InferenceJob, delivery_tag: int):
-        handle_job(rabbitmq, job, delivery_tag)
-
-    rabbitmq.start_consuming(on_job)
+class InferenceEngine:
+    def __init__(self, config: EngineConfig) -> None:
+        self._model = Model(config=config)
