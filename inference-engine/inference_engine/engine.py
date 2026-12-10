@@ -1,8 +1,9 @@
+from inference_engine.jobs import InferenceJob
 from inference_engine.messaging import RabbitMQClient
 from inference_engine.results import create_completed_result
 
 
-def handle_job(rabbitmq: RabbitMQClient, job, delivery_tag: int):
+def handle_job(rabbitmq: RabbitMQClient, job: InferenceJob, delivery_tag: int):
     result = create_completed_result(
         task_id=job.task_id,
         processing_duration_ns=0,
@@ -13,7 +14,7 @@ def handle_job(rabbitmq: RabbitMQClient, job, delivery_tag: int):
 
 
 def start_engine(rabbitmq: RabbitMQClient):
-    def on_job(job, delivery_tag):
+    def on_job(job: InferenceJob, delivery_tag: int):
         handle_job(rabbitmq, job, delivery_tag)
 
     rabbitmq.start_consuming(on_job)

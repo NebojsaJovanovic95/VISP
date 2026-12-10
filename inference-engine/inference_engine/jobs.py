@@ -1,5 +1,6 @@
 import json
 from dataclasses import dataclass
+from typing import cast
 
 
 @dataclass(frozen=True)
@@ -21,6 +22,8 @@ def decode_job(
 
     if not isinstance(payload, dict):
         raise ValueError("Inference job must be a JSON object")
+
+    payload = cast(dict[str, object], payload)
 
     task_id = payload.get("task_id")
     model_id = payload.get("model_id")
