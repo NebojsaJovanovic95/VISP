@@ -15,9 +15,7 @@ def test_connect_establishes_connection_and_channels() -> None:
     )
 
     connection = Mock()
-    consumer_channel = Mock()
-    publisher_channel = Mock()
-    connection.channel.side_effect = [consumer_channel, publisher_channel]
+    connection.channel.side_effect = [Mock(), Mock()]
 
     with patch(
         "inference_engine.messaging.messaging.Connection",
@@ -25,10 +23,6 @@ def test_connect_establishes_connection_and_channels() -> None:
     ):
         client = RabbitMQClient(config)
         client.connect()
-
-    assert client._connection is connection
-    assert client._consumer_channel is consumer_channel
-    assert client._publisher_channel is publisher_channel
 
     connection.channel.assert_any_call()
     assert connection.channel.call_count == 2
@@ -78,9 +72,18 @@ def test_acknowledge_job() -> None:
         url="amqp://guest:guest@localhost:5672/",
         model_id="model-123",
     )
-    client = RabbitMQClient(config)
-    client._consumer_channel = Mock()
 
-    client.acknowledge_job(delivery_tag=42)
+    connection = Mock()
+    consumer_channel = Mock()
+    publisher_channel = Mock()
+    connection.channel.side_effect = [consumer_channel, publisher_channel]
 
-    client._consumer_channel.basic_ack.assert_called_once_with(delivery_tag=42)
+    with patch(
+        "inference_engine.messaging.messaging.Connection",
+        return_value=connection,
+    ):
+        client = RabbitMQClient(config)
+        client.connect()
+        client.acknowledge_job(delivery_tag=42)
+
+    consumer_channel.basic_ack.assert_called_once_with(delivery_tag=42)

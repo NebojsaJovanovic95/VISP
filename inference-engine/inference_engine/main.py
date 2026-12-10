@@ -1,6 +1,6 @@
 import threading
 
-from inference_engine.config import load_config
+from inference_engine.config import load_rmq_config
 from inference_engine.messaging.jobs import InferenceJob
 from inference_engine.messaging.messaging import RabbitMQClient
 from inference_engine.messaging.results import create_completed_result
@@ -24,7 +24,7 @@ def start_engine(rabbitmq: RabbitMQClient):
 
 
 def main():
-    config = load_config()
+    config = load_rmq_config()
     rabbitmq = RabbitMQClient(config)
 
     try:
