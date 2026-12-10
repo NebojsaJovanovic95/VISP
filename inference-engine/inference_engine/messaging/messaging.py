@@ -5,8 +5,8 @@ import pika
 from pika.adapters.thread_safe_connection import Channel, Connection
 
 from inference_engine.config import RabbitMQConfig
-from inference_engine.jobs import InferenceJob, decode_job
-from inference_engine.results import InferenceResult, encode_result
+from inference_engine.messaging.jobs import InferenceJob, decode_job
+from inference_engine.messaging.results import InferenceResult, encode_result
 
 JOBS_EXCHANGE = "visp.inference.jobs"
 RESULTS_EXCHANGE = "visp.inference.results"
