@@ -480,6 +480,14 @@ Deferred: See Punch Item 5 — Inference Task Retry and Automatic Recovery.
 - [x] Deploy the Inference Engine with supplied configuration.
 - [x] Document the Inference Engine component architecture in its README.
 
+- [x] Establish uv as the Python project and dependency manager.
+- [x] Migrate existing dependencies from requirements.txt into pyproject.toml.
+- [x] Generate and maintain uv.lock.
+- [ ] Configure pytest, Ruff, and Pyright.
+- [ ] Migrate existing Banana Inference Engine tests into the VISP test suite.
+- [ ] Resolve test failures and Ruff/Pyright issues in the migrated tests and supporting code.
+- [ ] Verify the test suite passes pytest, Ruff, and Pyright.
+
 ### Milestone 7B – Messaging
 
 **Objective:** Verify and expand the messaging implementation started for the Banana Inference Engine.
