@@ -1,6 +1,10 @@
+from datetime import UTC, datetime
+from time import perf_counter_ns
+
 from PIL import Image
 
 from inference_engine.config import EngineConfig
+from inference_engine.messaging.results import Detection, InferenceResult
 
 
 class Model:
@@ -10,12 +14,28 @@ class Model:
         self._load(config.model_reference)
 
     def _load(self, reference: str) -> None:
-        pass
+        print(f"Loading {reference} ...")
 
-    def predict(self, image: Image.Image):
-        pass
+    def detect(self, image: Image.Image) -> list[Detection]:
+        print(f"{self._model_id} detecting ...")
+        return []
 
 
 class InferenceEngine:
     def __init__(self, config: EngineConfig) -> None:
         self._model = Model(config=config)
+
+    def detect(self, task_id: str, image: Image.Image) -> InferenceResult:
+        started_at = perf_counter_ns()
+
+        detections = self._model.detect(image=image)
+
+        processing_duration = perf_counter_ns() - started_at
+
+        return InferenceResult(
+            task_id=task_id,
+            status="completed",
+            completed_at=datetime.now(UTC),
+            processing_duration=processing_duration,
+            detections=detections,
+        )

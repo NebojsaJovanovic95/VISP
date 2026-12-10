@@ -476,8 +476,9 @@ Deferred: See Punch Item 5 — Inference Task Retry and Automatic Recovery.
 - [x] Establish the independent Inference Engine application.
 - [x] Implement configuration for RabbitMQ.
 - [x] Implement configuration for Seaweed (S3-compatible) File Storage.
-- [ ] Implement configuration for the Engine.
-- [ ] Deploy the Inference Engine with supplied configuration.
+- [x] Implement configuration for the Engine.
+- [x] Deploy the Inference Engine with supplied configuration.
+- [x] Document the Inference Engine component architecture in its README.
 
 ### Milestone 7B – Messaging
 
