@@ -5,21 +5,18 @@ import uuid
 import pika
 import pytest
 
-from inference_engine.config import Config
-from inference_engine.messaging import (
-    RESULTS_EXCHANGE,
-    RabbitMQClient,
-)
-from inference_engine.results import create_completed_result
+from inference_engine.config import RabbitMQConfig
+from inference_engine.messaging.messaging import RESULTS_EXCHANGE, RabbitMQClient
+from inference_engine.messaging.results import create_completed_result
 
 
 @pytest.mark.skipif(
     os.getenv("VISP_RABBITMQ_INTEGRATION_TEST") != "1",
     reason="RabbitMQ integration test is disabled",
 )
-def test_publish_inference_result():
-    config = Config(
-        rabbitmq_url=os.environ["VISP_RABBITMQ_URL"],
+def test_publish_inference_result() -> None:
+    config = RabbitMQConfig(
+        url=os.environ["VISP_RABBITMQ_URL"],
         model_id=str(uuid.uuid4()),
     )
 
@@ -31,6 +28,7 @@ def test_publish_inference_result():
     try:
         client.connect()
 
+        assert client._connection is not None
         test_channel = client._connection.channel()
 
         test_channel.queue_declare(
@@ -46,7 +44,7 @@ def test_publish_inference_result():
         task_id = str(uuid.uuid4())
         result = create_completed_result(
             task_id=task_id,
-            processing_duration_ns=1500000,
+            processing_duration_ns=1_500_000,
         )
 
         client.publish_result(result, routing_key=routing_key)
@@ -57,6 +55,7 @@ def test_publish_inference_result():
         )
 
         assert method is not None
+        assert properties is not None
         assert properties.correlation_id == task_id
         assert properties.content_type == "application/json"
         assert properties.delivery_mode == pika.DeliveryMode.Persistent
@@ -65,7 +64,7 @@ def test_publish_inference_result():
 
         assert payload["task_id"] == task_id
         assert payload["status"] == "completed"
-        assert payload["processing_duration"] == 1500000
+        assert payload["processing_duration"] == 1_500_000
         assert payload["detections"] == []
 
     finally:
