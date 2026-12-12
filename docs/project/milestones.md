@@ -492,10 +492,10 @@ Deferred: See Punch Item 5 — Inference Task Retry and Automatic Recovery.
 
 **Objective:** Verify and expand the messaging implementation started for the Banana Inference Engine.
 
-- [ ] Establish connection to RabbitMQ with supplied configuration.
-- [ ] Consume inference jobs using the defined messaging contract.
-- [ ] Format inference results according to the defined result contract.
-- [ ] Publish inference results through RabbitMQ.
+- [x] Establish connection to RabbitMQ with supplied configuration.
+- [x] Consume inference jobs using the defined messaging contract.
+- [x] Format inference results according to the defined result contract.
+- [x] Publish inference results through RabbitMQ.
 - [ ] Implement appropriate message acknowledgement and processing failure behaviour.
 
 ### Milestone 7C – S3 Resource Fetch
