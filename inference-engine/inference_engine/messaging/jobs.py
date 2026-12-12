@@ -12,7 +12,7 @@ class InferenceJob:
 
 def decode_job(
     body: bytes,
-    correlation_id: str | None,
+    correlation_id: str | bytes | None,
     expected_model_id: str,
 ) -> InferenceJob:
     try:

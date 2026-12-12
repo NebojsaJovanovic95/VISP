@@ -496,16 +496,15 @@ Deferred: See Punch Item 5 — Inference Task Retry and Automatic Recovery.
 - [x] Consume inference jobs using the defined messaging contract.
 - [x] Format inference results according to the defined result contract.
 - [x] Publish inference results through RabbitMQ.
-- [ ] Implement appropriate message acknowledgement and processing failure behaviour.
 
 ### Milestone 7C – S3 Resource Fetch
 
 **Objective:** Establish a storage package that uses supplied Seaweed (S3-compatible storage) configuration to retrieve images based on the supplied image reference.
 
-- [ ] Establish connection to Seaweed with supplied configuration.
-- [ ] Retrieve input images directly from S3-compatible File Storage using the supplied image reference.
-- [ ] Manage the retrieved image resource throughout inference processing.
-- [ ] Supply the image resource to Engine execution.
+- [x] Establish connection to Seaweed with supplied configuration.
+- [x] Retrieve input images directly from S3-compatible File Storage using the supplied image reference.
+- [x] Manage the retrieved image resource throughout inference processing.
+- [x] Supply the image resource to Engine execution.
 
 ### Milestone 7D – Model Selection
 
@@ -526,10 +525,15 @@ Deferred: See Punch Item 5 — Inference Task Retry and Automatic Recovery.
 - [ ] Integrate image resources from Milestone 7C.
 - [ ] Format inference results according to the established result contract.
 - [ ] Report Engine health and processing status.
-- [ ] Implement processing failure handling and appropriate message acknowledgement.
 - [ ] Verify that the Engine operates without access to the VISP database or direct dependency on the VISP Server API.
 
 **Outcome:** Inference jobs can be processed independently by the Python Inference Engine, with results returned to the VISP Server through the established messaging contract.
+
+### Milestone 7F - Inference Application Close Out
+
+- [ ] Implement appropriate message acknowledgement and processing failure behaviour.
+- [ ] Implement appropriate error handling for missing image
+- [ ] Implement processing failure handling and appropriate message acknowledgement.
 
 ## Milestone 8 – Historical Inference Retrieval
 
