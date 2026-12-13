@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from io import BytesIO
 from time import perf_counter_ns
 
 from PIL import Image
@@ -25,7 +26,8 @@ class InferenceEngine:
     def __init__(self, config: EngineConfig) -> None:
         self._model = Model(config=config)
 
-    def detect(self, task_id: str, image: Image.Image) -> InferenceResult:
+    def detect(self, task_id: str, image_bytes: bytes) -> InferenceResult:
+        image = Image.open(BytesIO(image_bytes))
         started_at = perf_counter_ns()
 
         detections = self._model.detect(image=image)

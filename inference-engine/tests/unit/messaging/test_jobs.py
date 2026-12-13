@@ -20,7 +20,10 @@ def valid_job() -> dict[str, object]:
 def test_decode_job() -> None:
     body = json.dumps(valid_job()).encode()
 
-    job = decode_job(body, TASK_ID, MODEL_ID)
+    job = decode_job(
+        body,
+        TASK_ID,
+    )
 
     assert job == InferenceJob(
         task_id=TASK_ID,
@@ -51,7 +54,10 @@ def test_decode_job_rejects_invalid_fields(
     payload[field] = value
 
     with pytest.raises(ValueError):
-        decode_job(json.dumps(payload).encode(), TASK_ID, MODEL_ID)
+        decode_job(
+            json.dumps(payload).encode(),
+            TASK_ID,
+        )
 
 
 @pytest.mark.parametrize(
@@ -67,7 +73,10 @@ def test_decode_job_rejects_invalid_fields(
 )
 def test_decode_job_rejects_invalid_json_or_structure(body: bytes) -> None:
     with pytest.raises(ValueError):
-        decode_job(body, TASK_ID, MODEL_ID)
+        decode_job(
+            body,
+            TASK_ID,
+        )
 
 
 def test_decode_job_rejects_missing_fields() -> None:
@@ -75,7 +84,6 @@ def test_decode_job_rejects_missing_fields() -> None:
         decode_job(
             b'{"model_id":"model-456","image_reference":"frames/image.png"}',
             TASK_ID,
-            MODEL_ID,
         )
 
 
@@ -83,11 +91,7 @@ def test_decode_job_rejects_mismatched_correlation_id() -> None:
     body = json.dumps(valid_job()).encode()
 
     with pytest.raises(ValueError, match="Correlation ID must match task_id"):
-        decode_job(body, "another-task-id", MODEL_ID)
-
-
-def test_decode_job_rejects_wrong_model_id() -> None:
-    body = json.dumps(valid_job()).encode()
-
-    with pytest.raises(ValueError, match="does not match"):
-        decode_job(body, TASK_ID, "another-model")
+        decode_job(
+            body,
+            "another-task-id",
+        )
