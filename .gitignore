@@ -33,3 +33,8 @@ htmlcov/
 build/
 dist/
 *.egg-info/
+
+# Model artifacts and weights
+/inference-engine/models/
+/inference-engine/**/*.pt
+/inference-engine/**/*.pth

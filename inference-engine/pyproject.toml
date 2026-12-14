@@ -7,6 +7,8 @@ dependencies = [
     "boto3==1.44.22",
     "pika==1.5.1",
     "pillow",
+    "rfdetr>=1.13.2",
+    "ultralytics>=8.4.239",
 ]
 
 [dependency-groups]

@@ -36,3 +36,6 @@ class InferenceApplication:
         result = self._engine.detect(task_id=job.task_id, image_bytes=image_bytes)
         self._messaging.publish(result=result)
         self._messaging.ack(delivery_tag=method.delivery_tag)
+
+    def close(self) -> None:
+        self._messaging.close()
