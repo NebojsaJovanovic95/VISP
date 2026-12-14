@@ -4,6 +4,7 @@ from time import perf_counter_ns
 
 from PIL import Image
 from ultralytics import YOLO
+from ultralytics.engine.results import Results
 
 from inference_engine.config import EngineConfig
 from inference_engine.messaging.results import Detection, InferenceResult
@@ -16,11 +17,17 @@ class Model:
 
     def detect(self, image: Image.Image) -> list[Detection]:
         print(f"{self._model_id} detecting ...")
-        results = self._model(image, verbose=False)
+        results = self._model.predict(  # pyright: ignore[reportUnknownMemberType]
+            image,
+            verbose=False,
+            stream=False,
+        )
 
         detections: list[Detection] = []
 
         for result in results:
+            if not isinstance(result, Results):
+                continue
             if result.boxes is None:
                 continue
 
@@ -29,7 +36,12 @@ class Model:
             for box in result.boxes:
                 class_id = int(box.cls.item())
                 confidence = float(box.conf.item())
-                x_min, y_min, x_max, y_max = box.xyxy[0].tolist()
+
+                coordinates = box.xyxy[0]
+                x_min: float = float(coordinates[0].item())
+                y_min: float = float(coordinates[1].item())
+                x_max: float = float(coordinates[2].item())
+                y_max: float = float(coordinates[3].item())
 
                 detections.append(
                     Detection(
