@@ -95,6 +95,42 @@ func (db *Database) CreateInferenceResultAndCompleteTask(ctx context.Context, re
 	return result, nil
 }
 
+// GetInferenceResult retrieves an inference result by its ID.
+func (db *Database) GetInferenceResult(ctx context.Context, resultID string) (InferenceResult, error) {
+	var (
+		result           InferenceResult
+		processingMicros int64
+	)
+
+	err := db.pool.QueryRow(ctx, `
+		SELECT
+			result_id::text,
+			task_id::text,
+			status,
+			completed_at,
+			(EXTRACT(EPOCH FROM processing_duration) * 1000000)::bigint,
+			detection_count,
+			result_metadata
+		FROM inference_results
+		WHERE result_id = $1;
+	`, resultID).Scan(
+		&result.ResultID,
+		&result.TaskID,
+		&result.Status,
+		&result.CompletedAt,
+		&processingMicros,
+		&result.DetectionCount,
+		&result.ResultMetadata,
+	)
+	if err != nil {
+		return InferenceResult{}, fmt.Errorf("get inference result %q: %w", resultID, err)
+	}
+
+	result.ProcessingDuration = time.Duration(processingMicros) * time.Microsecond
+
+	return result, nil
+}
+
 func createInferenceResult(ctx context.Context, tx pgx.Tx, result *InferenceResult, detections []Detection) error {
 	result.DetectionCount = len(detections)
 

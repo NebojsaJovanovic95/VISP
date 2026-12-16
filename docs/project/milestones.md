@@ -545,14 +545,14 @@ Deferred: See Punch Item 5 — Inference Task Retry and Automatic Recovery.
 
 Deliverables:
 
-- Implement standard inference result retrieval.
-- Implement detailed inference result retrieval, including associated detections and metadata.
-- Implement detection queries by camera, time range, object class, and confidence.
-- Implement retrieval of images associated with inference results.
-- Handle images that are no longer physically available in File Storage.
-- Ensure historical result and detection queries preserve the relationships between cameras, images, CameraSubscriptions, inference tasks, and results.
-- Verify historical data retrieval alongside image retention behaviour.
-- Add automated tests for result retrieval, detection filtering, and unavailable images.
+- [ ] Implement standard inference result retrieval.
+- [ ] Implement detailed inference result retrieval, including associated detections and metadata.
+- [ ] Implement detection queries by camera, time range, object class, and confidence.
+- [ ] Implement retrieval of images associated with inference results.
+- [ ] Handle images that are no longer physically available in File Storage.
+- [ ] Ensure historical result and detection queries preserve the relationships between cameras, images, CameraSubscriptions, inference tasks, and results.
+- [ ] Verify historical data retrieval alongside image retention behaviour.
+- [ ] Add automated tests for result retrieval, detection filtering, and unavailable images.
 
 **Outcome:** VISP can query and retrieve historical inference results, detections, and associated images through its API.
 

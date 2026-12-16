@@ -617,3 +617,89 @@ func TestCreateInferenceResultAndCompleteTaskRollsBackOnTaskUpdateFailure(t *tes
 		t.Errorf("expected completed_at to remain nil after rollback, got %v", *updatedTask.CompletedAt)
 	}
 }
+
+func TestGetInferenceResult(t *testing.T) {
+	db := newInferenceTaskTestDB(t)
+	prefix := "get-result-test-" + uuid.NewString()
+	registerTestCleanup(t, db, prefix)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	fixture := createInferenceTaskTestFixture(t, db, prefix)
+
+	createdAt := time.Now().Truncate(time.Microsecond)
+
+	taskID := createTestTask(
+		t,
+		db,
+		fixture.ImageID,
+		fixture.CameraSubscriptionID,
+		fixture.ModelID,
+		fixture.SubscriptionSnapshot,
+		fixture.ModelSnapshot,
+		InferenceTaskStatusPending,
+		createdAt,
+		nil,
+	)
+
+	result := InferenceResult{
+		TaskID:             taskID,
+		Status:             "success",
+		CompletedAt:        time.Now().UTC().Truncate(time.Microsecond),
+		ProcessingDuration: 420 * time.Millisecond,
+		ResultMetadata:     []byte(`{"engine_version":"1.0"}`),
+	}
+
+	created, err := db.CreateInferenceResult(ctx, result, nil)
+	if err != nil {
+		t.Fatalf("create inference result: %v", err)
+	}
+
+	got, err := db.GetInferenceResult(ctx, created.ResultID)
+	if err != nil {
+		t.Fatalf("get inference result: %v", err)
+	}
+
+	if got.ResultID != created.ResultID {
+		t.Errorf("expected result ID %q, got %q", created.ResultID, got.ResultID)
+	}
+
+	if got.TaskID != result.TaskID {
+		t.Errorf("expected task ID %q, got %q", result.TaskID, got.TaskID)
+	}
+
+	if got.Status != result.Status {
+		t.Errorf("expected status %q, got %q", result.Status, got.Status)
+	}
+
+	if !got.CompletedAt.Equal(result.CompletedAt) {
+		t.Errorf("expected completed_at %v, got %v", result.CompletedAt, got.CompletedAt)
+	}
+
+	if got.ProcessingDuration != result.ProcessingDuration {
+		t.Errorf("expected processing duration %v, got %v", result.ProcessingDuration, got.ProcessingDuration)
+	}
+
+	if got.DetectionCount != 0 {
+		t.Errorf("expected detection count 0, got %d", got.DetectionCount)
+	}
+
+	assertJSONEqual(t, "result metadata", got.ResultMetadata, result.ResultMetadata)
+}
+
+func TestGetInferenceResultNotFound(t *testing.T) {
+	db := newInferenceTaskTestDB(t)
+	prefix := "get-result-not-found-test-" + uuid.NewString()
+	registerTestCleanup(t, db, prefix)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	resultID := uuid.NewString()
+
+	_, err := db.GetInferenceResult(ctx, resultID)
+	if !isNoRowsError(err) {
+		t.Errorf("expected pgx.ErrNoRows, got %v", err)
+	}
+}
