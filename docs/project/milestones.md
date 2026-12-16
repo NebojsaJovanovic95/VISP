@@ -510,22 +510,22 @@ Deferred: See Punch Item 5 — Inference Task Retry and Automatic Recovery.
 
 **Objective:** Select the initial computer vision model and establish its requirements for integration into the Inference Engine.
 
-- [ ] Evaluate and select the initial computer vision model.
-- [ ] Identify required dependencies and runtime.
-- [ ] Identify model artifacts and configuration requirements.
-- [ ] Identify any required adjustments to the Python package structure.
+- [x] Evaluate and select the initial computer vision model.
+- [x] Identify required dependencies and runtime.
+- [x] Identify model artifacts and configuration requirements.
+- [x] Identify any required adjustments to the Python package structure.
 
 ### Milestone 7E – Inference Engine
 
 **Objective:** Implement the Inference Engine package around the selected model. The Engine will load and operate a single model according to its supplied configuration.
 
-- [ ] Establish the Engine package for the selected model.
-- [ ] Load the model using the supplied configuration.
-- [ ] Implement inference execution.
-- [ ] Integrate image resources from Milestone 7C.
-- [ ] Format inference results according to the established result contract.
-- [ ] Report Engine health and processing status.
-- [ ] Verify that the Engine operates without access to the VISP database or direct dependency on the VISP Server API.
+- [x] Establish the Engine package for the selected model.
+- [x] Load the model using the supplied configuration.
+- [x] Implement inference execution.
+- [x] Integrate image resources from Milestone 7C.
+- [x] Format inference results according to the established result contract.
+- [x] Report Engine health and processing status.
+- [x] Verify that the Engine operates without access to the VISP database or direct dependency on the VISP Server API.
 
 **Outcome:** Inference jobs can be processed independently by the Python Inference Engine, with results returned to the VISP Server through the established messaging contract.
 
