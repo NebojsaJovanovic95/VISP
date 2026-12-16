@@ -1,5 +1,6 @@
 from datetime import UTC
 from io import BytesIO
+from unittest.mock import patch
 
 from PIL import Image
 
@@ -17,14 +18,18 @@ def test_detect_returns_completed_result() -> None:
     buffer = BytesIO()
     image.save(buffer, format="PNG")
 
-    engine = InferenceEngine(config=config)
-    result = engine.detect(
-        task_id="task-123",
-        image_bytes=buffer.getvalue(),
-    )
+    with patch("inference_engine.engine.YOLO") as mock_yolo:
+        mock_yolo.return_value.predict.return_value = []
+
+        engine = InferenceEngine(config=config)
+        result = engine.detect(
+            task_id="task-123",
+            image_bytes=buffer.getvalue(),
+        )
 
     assert result.task_id == "task-123"
     assert result.status == "completed"
     assert result.detections == []
     assert result.processing_duration >= 0
     assert result.completed_at.tzinfo == UTC
+    mock_yolo.return_value.predict.assert_called_once()

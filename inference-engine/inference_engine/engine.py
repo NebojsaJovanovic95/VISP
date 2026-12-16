@@ -1,3 +1,4 @@
+import logging
 from datetime import UTC, datetime
 from io import BytesIO
 from time import perf_counter_ns
@@ -9,14 +10,20 @@ from ultralytics.engine.results import Results
 from inference_engine.config import EngineConfig
 from inference_engine.messaging.results import Detection, InferenceResult
 
+logger = logging.getLogger(__name__)
+
 
 class Model:
     def __init__(self, config: EngineConfig) -> None:
         self._model_id: str = config.model_id
         self._model = YOLO(config.model_reference)
+        logger.info(
+            "Loaded model %s from %s",
+            self._model_id,
+            config.model_reference,
+        )
 
     def detect(self, image: Image.Image) -> list[Detection]:
-        print(f"{self._model_id} detecting ...")
         results = self._model.predict(  # pyright: ignore[reportUnknownMemberType]
             image,
             verbose=False,
@@ -63,6 +70,8 @@ class InferenceEngine:
         self._model = Model(config=config)
 
     def detect(self, task_id: str, image_bytes: bytes) -> InferenceResult:
+        logger.info("Starting inference for task %s", task_id)
+
         image = Image.open(BytesIO(image_bytes))
         started_at = perf_counter_ns()
 

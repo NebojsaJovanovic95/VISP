@@ -4,23 +4,19 @@ version = "0.1.0"
 description = "VISP Inference Engine"
 requires-python = ">=3.14"
 dependencies = [
-    "boto3==1.44.22",
-    "pika==1.5.1",
-    "pillow",
-    "rfdetr>=1.13.2",
-    "ultralytics>=8.4.239",
+  "boto3==1.44.22",
+  "pika==1.5.1",
+  "pillow",
+  "rfdetr>=1.13.2",
+  "ultralytics>=8.4.239",
 ]
 
 [dependency-groups]
-dev = [
-    "pytest",
-    "pyright",
-    "ruff",
-    "mypy-boto3-s3==1.44.14",
-]
+dev = ["pytest", "pyright", "ruff", "mypy-boto3-s3==1.44.14"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = ["--import-mode=importlib"]
 
 [tool.ruff]
 line-length = 88
