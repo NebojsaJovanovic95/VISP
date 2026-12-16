@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Callable
 
 from pika import BasicProperties, BlockingConnection, DeliveryMode, URLParameters
@@ -6,6 +7,8 @@ from pika.spec import Basic
 
 from inference_engine.config import RabbitMQConfig
 from inference_engine.messaging.results import InferenceResult, encode_result
+
+logger = logging.getLogger(__name__)
 
 JOBS_EXCHANGE = "visp.inference.jobs"
 RESULTS_EXCHANGE = "visp.inference.results"
@@ -17,6 +20,8 @@ class RabbitMQClient:
         self._model_id = config.model_id
         self._queue_name = f"{JOBS_EXCHANGE}.{self._model_id}"
         self._connection = BlockingConnection(URLParameters(url=config.url))
+        logger.info("Connected to RabbitMQ")
+
         self._consumer_channel = self._connection.channel()
         self._publisher_channel = self._connection.channel()
         self._publisher_channel.confirm_delivery()
@@ -25,6 +30,7 @@ class RabbitMQClient:
         self._declare_results_exchange()
 
     def start_consuming(self) -> None:
+        logger.info("Starting RabbitMQ consumer: queue=%s", self._queue_name)
         self._consumer_channel.start_consuming()
 
     def consume(
@@ -43,6 +49,7 @@ class RabbitMQClient:
             queue=self._queue_name,
             on_message_callback=callback,
         )
+        logger.info("Registered RabbitMQ consumer: queue=%s", self._queue_name)
 
     def publish(
         self,
@@ -64,16 +71,21 @@ class RabbitMQClient:
             body=encode_result(result=result),
             properties=properties,
         )
+        logger.info("Published inference result: task_id=%s", result.task_id)
 
     def ack(self, delivery_tag: int) -> None:
         self._consumer_channel.basic_ack(delivery_tag=delivery_tag)
+        logger.info("Acknowledged RabbitMQ message: delivery_tag=%s", delivery_tag)
 
     def nack(self, delivery_tag: int) -> None:
         self._consumer_channel.basic_nack(delivery_tag=delivery_tag, requeue=False)
+        logger.info("Rejected RabbitMQ message: delivery_tag=%s", delivery_tag)
 
     def close(self) -> None:
         if self._connection.is_open:
+            logger.info("Closing RabbitMQ connection")
             self._connection.close()
+            logger.info("RabbitMQ connection closed")
 
     def _declare_job_queue(self) -> None:
         self._consumer_channel.exchange_declare(
@@ -90,6 +102,7 @@ class RabbitMQClient:
             exchange=JOBS_EXCHANGE,
             routing_key=self._model_id,
         )
+        logger.info("Declared RabbitMQ job queue: queue=%s", self._queue_name)
 
     def _declare_results_exchange(self) -> None:
         self._publisher_channel.exchange_declare(
@@ -97,3 +110,4 @@ class RabbitMQClient:
             exchange_type="direct",
             durable=True,
         )
+        logger.info("Declared RabbitMQ results exchange: exchange=%s", RESULTS_EXCHANGE)
