@@ -1,3 +1,5 @@
+import logging
+
 from pika import BasicProperties
 from pika.adapters.blocking_connection import BlockingChannel
 from pika.spec import Basic
@@ -7,6 +9,8 @@ from inference_engine.engine import InferenceEngine
 from inference_engine.messaging.jobs import decode_job
 from inference_engine.messaging.messaging import RabbitMQClient
 from inference_engine.s3_storage import S3Storage
+
+logger = logging.getLogger(__name__)
 
 
 class InferenceApplication:
@@ -28,14 +32,40 @@ class InferenceApplication:
     ) -> None:
         if method.delivery_tag is None:
             raise RuntimeError("Missing delivery tag")
+
         job = decode_job(
             body=body,
             correlation_id=properties.correlation_id,
         )
-        image_bytes = self._s3.get_image(image_reference=job.image_reference)
-        result = self._engine.detect(task_id=job.task_id, image_bytes=image_bytes)
+
+        logger.info("Received inference job: task_id=%s", job.task_id)
+
+        logger.info("Retrieving image: task_id=%s", job.task_id)
+        try:
+            image_bytes = self._s3.get_image(image_reference=job.image_reference)
+        except Exception:
+            logger.exception(
+                "Failed to retrieve image: task_id=%s image_reference=%s",
+                job.task_id,
+                job.image_reference,
+            )
+            raise
+
+        logger.info("Starting inference: task_id=%s", job.task_id)
+        try:
+            result = self._engine.detect(
+                task_id=job.task_id,
+                image_bytes=image_bytes,
+            )
+        except Exception:
+            logger.exception("Inference failed: task_id=%s", job.task_id)
+            raise
+
+        logger.info("Publishing inference result: task_id=%s", job.task_id)
         self._messaging.publish(result=result)
+
         self._messaging.ack(delivery_tag=method.delivery_tag)
+        logger.info("Acknowledged inference job: task_id=%s", job.task_id)
 
     def close(self) -> None:
         self._messaging.close()
