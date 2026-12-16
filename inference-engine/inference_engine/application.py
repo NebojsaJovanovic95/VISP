@@ -33,36 +33,35 @@ class InferenceApplication:
         if method.delivery_tag is None:
             raise RuntimeError("Missing delivery tag")
 
-        job = decode_job(
-            body=body,
-            correlation_id=properties.correlation_id,
-        )
+        stage = "job decoding"
 
-        logger.info("Received inference job: task_id=%s", job.task_id)
-
-        logger.info("Retrieving image: task_id=%s", job.task_id)
         try:
-            image_bytes = self._s3.get_image(image_reference=job.image_reference)
-        except Exception:
-            logger.exception(
-                "Failed to retrieve image: task_id=%s image_reference=%s",
-                job.task_id,
-                job.image_reference,
+            job = decode_job(
+                body=body,
+                correlation_id=properties.correlation_id,
             )
-            raise
 
-        logger.info("Starting inference: task_id=%s", job.task_id)
-        try:
+            logger.info("Received inference job: task_id=%s", job.task_id)
+
+            stage = "image retrieval"
+            logger.info("Retrieving image: task_id=%s", job.task_id)
+            image_bytes = self._s3.get_image(image_reference=job.image_reference)
+
+            stage = "inference"
+            logger.info("Starting inference: task_id=%s", job.task_id)
             result = self._engine.detect(
                 task_id=job.task_id,
                 image_bytes=image_bytes,
             )
-        except Exception:
-            logger.exception("Inference failed: task_id=%s", job.task_id)
-            raise
 
-        logger.info("Publishing inference result: task_id=%s", job.task_id)
-        self._messaging.publish(result=result)
+            stage = "result publishing"
+            logger.info("Publishing inference result: task_id=%s", job.task_id)
+            self._messaging.publish(result=result)
+
+        except Exception:
+            logger.exception("Inference job failed during %s", stage)
+            self._messaging.nack(delivery_tag=method.delivery_tag)
+            return
 
         self._messaging.ack(delivery_tag=method.delivery_tag)
         logger.info("Acknowledged inference job: task_id=%s", job.task_id)

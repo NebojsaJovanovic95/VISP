@@ -531,9 +531,9 @@ Deferred: See Punch Item 5 — Inference Task Retry and Automatic Recovery.
 
 ### Milestone 7F - Inference Application Close Out
 
-- [ ] Implement appropriate message acknowledgement and processing failure behaviour.
-- [ ] Implement appropriate error handling for missing image
-- [ ] Implement processing failure handling and appropriate message acknowledgement.
+- [x] Implement appropriate message acknowledgement and processing failure behaviour.
+- [x] Implement appropriate error handling for missing image
+- [x] Implement processing failure handling and appropriate message acknowledgement.
 
 ## Milestone 8 – Historical Inference Retrieval
 
