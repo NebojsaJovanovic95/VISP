@@ -131,6 +131,77 @@ func (db *Database) GetInferenceResult(ctx context.Context, resultID string) (In
 	return result, nil
 }
 
+// GetInferenceResultWithDetections retrieves an inference result and its associated detections.
+func (db *Database) GetInferenceResultWithDetections(
+	ctx context.Context,
+	resultID string,
+) (InferenceResult, []Detection, error) {
+	result, err := db.GetInferenceResult(ctx, resultID)
+	if err != nil {
+		return InferenceResult{}, nil, err
+	}
+
+	rows, err := db.pool.Query(ctx, `
+		SELECT
+			detection_id::text,
+			result_id::text,
+			class_id,
+			class_name,
+			confidence,
+			x_min,
+			y_min,
+			width,
+			height
+		FROM detections
+		WHERE result_id = $1
+		ORDER BY detection_id;
+	`, resultID)
+	if err != nil {
+		return InferenceResult{}, nil, fmt.Errorf(
+			"get detections for inference result %q: %w",
+			resultID,
+			err,
+		)
+	}
+	defer rows.Close()
+
+	detections := make([]Detection, 0)
+
+	for rows.Next() {
+		var detection Detection
+
+		if err := rows.Scan(
+			&detection.DetectionID,
+			&detection.ResultID,
+			&detection.ClassID,
+			&detection.ClassName,
+			&detection.Confidence,
+			&detection.XMin,
+			&detection.YMin,
+			&detection.Width,
+			&detection.Height,
+		); err != nil {
+			return InferenceResult{}, nil, fmt.Errorf(
+				"scan detection for inference result %q: %w",
+				resultID,
+				err,
+			)
+		}
+
+		detections = append(detections, detection)
+	}
+
+	if err := rows.Err(); err != nil {
+		return InferenceResult{}, nil, fmt.Errorf(
+			"iterate detections for inference result %q: %w",
+			resultID,
+			err,
+		)
+	}
+
+	return result, detections, nil
+}
+
 func createInferenceResult(ctx context.Context, tx pgx.Tx, result *InferenceResult, detections []Detection) error {
 	result.DetectionCount = len(detections)
 

@@ -703,3 +703,154 @@ func TestGetInferenceResultNotFound(t *testing.T) {
 		t.Errorf("expected pgx.ErrNoRows, got %v", err)
 	}
 }
+
+func TestGetInferenceResultWithDetections(t *testing.T) {
+	db := newInferenceTaskTestDB(t)
+	prefix := "get-result-with-detections-test-" + uuid.NewString()
+	registerTestCleanup(t, db, prefix)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	fixture := createInferenceTaskTestFixture(t, db, prefix)
+
+	createdAt := time.Now().Truncate(time.Microsecond)
+
+	taskID := createTestTask(
+		t,
+		db,
+		fixture.ImageID,
+		fixture.CameraSubscriptionID,
+		fixture.ModelID,
+		fixture.SubscriptionSnapshot,
+		fixture.ModelSnapshot,
+		InferenceTaskStatusPending,
+		createdAt,
+		nil,
+	)
+
+	result := InferenceResult{
+		TaskID:             taskID,
+		Status:             "success",
+		CompletedAt:        time.Now().UTC().Truncate(time.Microsecond),
+		ProcessingDuration: 420 * time.Millisecond,
+		ResultMetadata:     []byte(`{"engine_version":"1.0"}`),
+	}
+
+	expectedDetections := []Detection{
+		{
+			ClassID:    0,
+			ClassName:  "person",
+			Confidence: 0.95,
+			XMin:       0.1,
+			YMin:       0.2,
+			Width:      0.3,
+			Height:     0.4,
+		},
+		{
+			ClassID:    1,
+			ClassName:  "helmet",
+			Confidence: 0.87,
+			XMin:       0.5,
+			YMin:       0.2,
+			Width:      0.2,
+			Height:     0.3,
+		},
+	}
+
+	created, err := db.CreateInferenceResult(ctx, result, expectedDetections)
+	if err != nil {
+		t.Fatalf("create inference result: %v", err)
+	}
+
+	got, detections, err := db.GetInferenceResultWithDetections(ctx, created.ResultID)
+	if err != nil {
+		t.Fatalf("get inference result with detections: %v", err)
+	}
+
+	if got.ResultID != created.ResultID {
+		t.Errorf("expected result ID %q, got %q", created.ResultID, got.ResultID)
+	}
+
+	if got.TaskID != result.TaskID {
+		t.Errorf("expected task ID %q, got %q", result.TaskID, got.TaskID)
+	}
+
+	if got.Status != result.Status {
+		t.Errorf("expected status %q, got %q", result.Status, got.Status)
+	}
+
+	if !got.CompletedAt.Equal(result.CompletedAt) {
+		t.Errorf("expected completed_at %v, got %v", result.CompletedAt, got.CompletedAt)
+	}
+
+	if got.ProcessingDuration != result.ProcessingDuration {
+		t.Errorf("expected processing duration %v, got %v", result.ProcessingDuration, got.ProcessingDuration)
+	}
+
+	if got.DetectionCount != len(expectedDetections) {
+		t.Errorf("expected detection count %d, got %d", len(expectedDetections), got.DetectionCount)
+	}
+
+	assertJSONEqual(t, "result metadata", got.ResultMetadata, result.ResultMetadata)
+
+	if len(detections) != len(expectedDetections) {
+		t.Fatalf("expected %d detections, got %d", len(expectedDetections), len(detections))
+	}
+
+	for i, expected := range expectedDetections {
+		actual := detections[i]
+
+		if actual.DetectionID == "" {
+			t.Errorf("detection %d: expected generated detection ID", i)
+		}
+
+		if actual.ResultID != created.ResultID {
+			t.Errorf("detection %d: expected result ID %q, got %q", i, created.ResultID, actual.ResultID)
+		}
+
+		if actual.ClassID != expected.ClassID {
+			t.Errorf("detection %d: expected class ID %d, got %d", i, expected.ClassID, actual.ClassID)
+		}
+
+		if actual.ClassName != expected.ClassName {
+			t.Errorf("detection %d: expected class name %q, got %q", i, expected.ClassName, actual.ClassName)
+		}
+
+		if actual.Confidence != expected.Confidence {
+			t.Errorf("detection %d: expected confidence %f, got %f", i, expected.Confidence, actual.Confidence)
+		}
+
+		if actual.XMin != expected.XMin {
+			t.Errorf("detection %d: expected x_min %f, got %f", i, expected.XMin, actual.XMin)
+		}
+
+		if actual.YMin != expected.YMin {
+			t.Errorf("detection %d: expected y_min %f, got %f", i, expected.YMin, actual.YMin)
+		}
+
+		if actual.Width != expected.Width {
+			t.Errorf("detection %d: expected width %f, got %f", i, expected.Width, actual.Width)
+		}
+
+		if actual.Height != expected.Height {
+			t.Errorf("detection %d: expected height %f, got %f", i, expected.Height, actual.Height)
+		}
+	}
+}
+
+func TestGetInferenceResultWithDetectionsNotFound(t *testing.T) {
+	db := newInferenceTaskTestDB(t)
+	prefix := "get-result-with-detections-not-found-test-" + uuid.NewString()
+	registerTestCleanup(t, db, prefix)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	resultID := uuid.NewString()
+
+	_, _, err := db.GetInferenceResultWithDetections(ctx, resultID)
+	if !isNoRowsError(err) {
+		t.Errorf("expected pgx.ErrNoRows, got %v", err)
+	}
+}
