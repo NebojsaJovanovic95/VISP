@@ -45,26 +45,7 @@ func TestCreateInferenceResult(t *testing.T) {
 		ResultMetadata:     []byte(`{"engine_version":"1.0"}`),
 	}
 
-	detections := []Detection{
-		{
-			ClassID:    0,
-			ClassName:  "person",
-			Confidence: 0.95,
-			XMin:       0.1,
-			YMin:       0.2,
-			Width:      0.3,
-			Height:     0.4,
-		},
-		{
-			ClassID:    1,
-			ClassName:  "helmet",
-			Confidence: 0.87,
-			XMin:       0.5,
-			YMin:       0.2,
-			Width:      0.2,
-			Height:     0.3,
-		},
-	}
+	detections := testDetections
 
 	created, err := db.CreateInferenceResult(ctx, result, detections)
 	if err != nil {
@@ -244,17 +225,7 @@ func TestCreateInferenceResultRollsBackOnDetectionFailure(t *testing.T) {
 		ProcessingDuration: 420 * time.Millisecond,
 	}
 
-	detections := []Detection{
-		{
-			ClassID:    0,
-			ClassName:  "person",
-			Confidence: 1.5, // Violates the database constraint.
-			XMin:       0.1,
-			YMin:       0.2,
-			Width:      0.3,
-			Height:     0.4,
-		},
-	}
+	detections := testDetections
 
 	_, err := db.CreateInferenceResult(ctx, result, detections)
 	if err == nil {
@@ -313,17 +284,7 @@ func TestCreateInferenceResultAndCompleteTask(t *testing.T) {
 		ResultMetadata:     []byte(`{"engine":"test"}`),
 	}
 
-	detections := []Detection{
-		{
-			ClassID:    0,
-			ClassName:  "person",
-			Confidence: 0.95,
-			XMin:       0.1,
-			YMin:       0.2,
-			Width:      0.3,
-			Height:     0.4,
-		},
-	}
+	detections := testDetections
 
 	got, err := db.CreateInferenceResultAndCompleteTask(ctx, result, detections, 2)
 	if err != nil {
@@ -626,66 +587,38 @@ func TestGetInferenceResult(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	fixture := createInferenceTaskTestFixture(t, db, prefix)
+	fixture := createInferenceResultTestFixture(t, db, prefix, nil)
 
-	createdAt := time.Now().Truncate(time.Microsecond)
-
-	taskID := createTestTask(
-		t,
-		db,
-		fixture.ImageID,
-		fixture.CameraSubscriptionID,
-		fixture.ModelID,
-		fixture.SubscriptionSnapshot,
-		fixture.ModelSnapshot,
-		InferenceTaskStatusPending,
-		createdAt,
-		nil,
-	)
-
-	result := InferenceResult{
-		TaskID:             taskID,
-		Status:             "success",
-		CompletedAt:        time.Now().UTC().Truncate(time.Microsecond),
-		ProcessingDuration: 420 * time.Millisecond,
-		ResultMetadata:     []byte(`{"engine_version":"1.0"}`),
-	}
-
-	created, err := db.CreateInferenceResult(ctx, result, nil)
-	if err != nil {
-		t.Fatalf("create inference result: %v", err)
-	}
-
-	got, err := db.GetInferenceResult(ctx, created.ResultID)
+	got, err := db.GetInferenceResult(ctx, fixture.ResultID)
 	if err != nil {
 		t.Fatalf("get inference result: %v", err)
 	}
 
-	if got.ResultID != created.ResultID {
-		t.Errorf("expected result ID %q, got %q", created.ResultID, got.ResultID)
+	if got.ResultID != fixture.ResultID {
+		t.Errorf("expected result ID %q, got %q", fixture.ResultID, got.ResultID)
 	}
 
-	if got.TaskID != result.TaskID {
-		t.Errorf("expected task ID %q, got %q", result.TaskID, got.TaskID)
+	if got.TaskID != fixture.TaskID {
+		t.Errorf("expected task ID %q, got %q", fixture.TaskID, got.TaskID)
 	}
 
-	if got.Status != result.Status {
-		t.Errorf("expected status %q, got %q", result.Status, got.Status)
+	if got.Status != fixture.Status {
+		t.Errorf("expected status %q, got %q", fixture.Status, got.Status)
 	}
 
-	if !got.CompletedAt.Equal(result.CompletedAt) {
-		t.Errorf("expected completed_at %v, got %v", result.CompletedAt, got.CompletedAt)
+	if !got.CompletedAt.Equal(*fixture.CompletedAt) {
+		t.Errorf("expected completed_at %v, got %v", *fixture.CompletedAt, got.CompletedAt)
 	}
 
-	if got.ProcessingDuration != result.ProcessingDuration {
-		t.Errorf("expected processing duration %v, got %v", result.ProcessingDuration, got.ProcessingDuration)
+	if got.ProcessingDuration != fixture.ProcessingDuration {
+		t.Errorf("expected processing duration %v, got %v", fixture.ProcessingDuration, got.ProcessingDuration)
 	}
 
-	if got.DetectionCount != 0 {
-		t.Errorf("expected detection count 0, got %d", got.DetectionCount)
+	if got.DetectionCount != fixture.DetectionCount {
+		t.Errorf("expected detection count %d, got %d", fixture.DetectionCount, got.DetectionCount)
 	}
 
-	assertJSONEqual(t, "result metadata", got.ResultMetadata, result.ResultMetadata)
+	assertJSONEqual(t, "result metadata", got.ResultMetadata, fixture.ResultMetadata)
 }
 
 func TestGetInferenceResultNotFound(t *testing.T) {
@@ -712,101 +645,54 @@ func TestGetInferenceResultWithDetections(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	fixture := createInferenceTaskTestFixture(t, db, prefix)
+	expectedDetections := testDetections
 
-	createdAt := time.Now().Truncate(time.Microsecond)
+	fixture := createInferenceResultTestFixture(t, db, prefix, expectedDetections)
 
-	taskID := createTestTask(
-		t,
-		db,
-		fixture.ImageID,
-		fixture.CameraSubscriptionID,
-		fixture.ModelID,
-		fixture.SubscriptionSnapshot,
-		fixture.ModelSnapshot,
-		InferenceTaskStatusPending,
-		createdAt,
-		nil,
-	)
-
-	result := InferenceResult{
-		TaskID:             taskID,
-		Status:             "success",
-		CompletedAt:        time.Now().UTC().Truncate(time.Microsecond),
-		ProcessingDuration: 420 * time.Millisecond,
-		ResultMetadata:     []byte(`{"engine_version":"1.0"}`),
-	}
-
-	expectedDetections := []Detection{
-		{
-			ClassID:    0,
-			ClassName:  "person",
-			Confidence: 0.95,
-			XMin:       0.1,
-			YMin:       0.2,
-			Width:      0.3,
-			Height:     0.4,
-		},
-		{
-			ClassID:    1,
-			ClassName:  "helmet",
-			Confidence: 0.87,
-			XMin:       0.5,
-			YMin:       0.2,
-			Width:      0.2,
-			Height:     0.3,
-		},
-	}
-
-	created, err := db.CreateInferenceResult(ctx, result, expectedDetections)
-	if err != nil {
-		t.Fatalf("create inference result: %v", err)
-	}
-
-	got, detections, err := db.GetInferenceResultWithDetections(ctx, created.ResultID)
+	got, detections, err := db.GetInferenceResultWithDetections(ctx, fixture.ResultID)
 	if err != nil {
 		t.Fatalf("get inference result with detections: %v", err)
 	}
 
-	if got.ResultID != created.ResultID {
-		t.Errorf("expected result ID %q, got %q", created.ResultID, got.ResultID)
+	if got.ResultID != fixture.ResultID {
+		t.Errorf("expected result ID %q, got %q", fixture.ResultID, got.ResultID)
 	}
 
-	if got.TaskID != result.TaskID {
-		t.Errorf("expected task ID %q, got %q", result.TaskID, got.TaskID)
+	if got.TaskID != fixture.TaskID {
+		t.Errorf("expected task ID %q, got %q", fixture.TaskID, got.TaskID)
 	}
 
-	if got.Status != result.Status {
-		t.Errorf("expected status %q, got %q", result.Status, got.Status)
+	if got.Status != fixture.Status {
+		t.Errorf("expected status %q, got %q", fixture.Status, got.Status)
 	}
 
-	if !got.CompletedAt.Equal(result.CompletedAt) {
-		t.Errorf("expected completed_at %v, got %v", result.CompletedAt, got.CompletedAt)
+	if !got.CompletedAt.Equal(*fixture.CompletedAt) {
+		t.Errorf("expected completed_at %v, got %v", *fixture.CompletedAt, got.CompletedAt)
 	}
 
-	if got.ProcessingDuration != result.ProcessingDuration {
-		t.Errorf("expected processing duration %v, got %v", result.ProcessingDuration, got.ProcessingDuration)
+	if got.ProcessingDuration != fixture.ProcessingDuration {
+		t.Errorf("expected processing duration %v, got %v", fixture.ProcessingDuration, got.ProcessingDuration)
 	}
 
-	if got.DetectionCount != len(expectedDetections) {
-		t.Errorf("expected detection count %d, got %d", len(expectedDetections), got.DetectionCount)
+	if got.DetectionCount != fixture.DetectionCount {
+		t.Errorf("expected detection count %d, got %d", fixture.DetectionCount, got.DetectionCount)
 	}
 
-	assertJSONEqual(t, "result metadata", got.ResultMetadata, result.ResultMetadata)
+	assertJSONEqual(t, "result metadata", got.ResultMetadata, fixture.ResultMetadata)
 
-	if len(detections) != len(expectedDetections) {
-		t.Fatalf("expected %d detections, got %d", len(expectedDetections), len(detections))
+	if len(detections) != len(fixture.Detections) {
+		t.Fatalf("expected %d detections, got %d", len(fixture.Detections), len(detections))
 	}
 
-	for i, expected := range expectedDetections {
+	for i, expected := range fixture.Detections {
 		actual := detections[i]
 
 		if actual.DetectionID == "" {
 			t.Errorf("detection %d: expected generated detection ID", i)
 		}
 
-		if actual.ResultID != created.ResultID {
-			t.Errorf("detection %d: expected result ID %q, got %q", i, created.ResultID, actual.ResultID)
+		if actual.ResultID != fixture.ResultID {
+			t.Errorf("detection %d: expected result ID %q, got %q", i, fixture.ResultID, actual.ResultID)
 		}
 
 		if actual.ClassID != expected.ClassID {
@@ -863,11 +749,12 @@ func TestListDetections(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	fixture := createInferenceTaskTestFixture(t, db, prefix)
+	expectedDetections := testDetections
+
+	fixture := createInferenceResultTestFixture(t, db, prefix, expectedDetections)
 
 	capturedAt := time.Now().UTC().Truncate(time.Microsecond)
 
-	// Update the fixture image timestamp to a known value.
 	_, err := db.pool.Exec(ctx, `
 		UPDATE images
 		SET captured_at = $2
@@ -877,73 +764,26 @@ func TestListDetections(t *testing.T) {
 		t.Fatalf("update image capture time: %v", err)
 	}
 
-	createdAt := time.Now().UTC().Truncate(time.Microsecond)
-
-	taskID := createTestTask(
-		t,
-		db,
-		fixture.ImageID,
-		fixture.CameraSubscriptionID,
-		fixture.ModelID,
-		fixture.SubscriptionSnapshot,
-		fixture.ModelSnapshot,
-		InferenceTaskStatusPending,
-		createdAt,
-		nil,
-	)
-
-	expectedDetections := []Detection{
-		{
-			ClassID:    0,
-			ClassName:  "person",
-			Confidence: 0.95,
-			XMin:       0.1,
-			YMin:       0.2,
-			Width:      0.3,
-			Height:     0.4,
-		},
-		{
-			ClassID:    1,
-			ClassName:  "helmet",
-			Confidence: 0.87,
-			XMin:       0.5,
-			YMin:       0.2,
-			Width:      0.2,
-			Height:     0.3,
-		},
-	}
-
-	result := InferenceResult{
-		TaskID:             taskID,
-		Status:             "success",
-		CompletedAt:        time.Now().UTC().Truncate(time.Microsecond),
-		ProcessingDuration: 420 * time.Millisecond,
-		ResultMetadata:     []byte(`{"engine_version":"1.0"}`),
-	}
-
-	created, err := db.CreateInferenceResult(ctx, result, expectedDetections)
-	if err != nil {
-		t.Fatalf("create inference result: %v", err)
-	}
-
-	records, err := db.ListDetections(ctx, DetectionQuery{ModelID: fixture.ModelID})
+	records, err := db.ListDetections(ctx, DetectionQuery{
+		ModelID: fixture.ModelID,
+	})
 	if err != nil {
 		t.Fatalf("list detections: %v", err)
 	}
 
-	if len(records) != len(expectedDetections) {
-		t.Fatalf("expected %d detections, got %d", len(expectedDetections), len(records))
+	if len(records) != len(fixture.Detections) {
+		t.Fatalf("expected %d detections, got %d", len(fixture.Detections), len(records))
 	}
 
-	for i, expected := range expectedDetections {
+	for i, expected := range fixture.Detections {
 		actual := records[i]
 
 		if actual.DetectionID == "" {
 			t.Errorf("detection %d: expected generated detection ID", i)
 		}
 
-		if actual.ResultID != created.ResultID {
-			t.Errorf("detection %d: expected result ID %q, got %q", i, created.ResultID, actual.ResultID)
+		if actual.ResultID != fixture.ResultID {
+			t.Errorf("detection %d: expected result ID %q, got %q", i, fixture.ResultID, actual.ResultID)
 		}
 
 		if actual.ClassID != expected.ClassID {
@@ -958,8 +798,8 @@ func TestListDetections(t *testing.T) {
 			t.Errorf("detection %d: expected confidence %f, got %f", i, expected.Confidence, actual.Confidence)
 		}
 
-		if actual.CameraID != "" && actual.CameraID == fixture.ImageID {
-			t.Errorf("detection %d: camera ID unexpectedly matches image ID", i)
+		if actual.CameraID != fixture.CameraID {
+			t.Errorf("detection %d: expected camera ID %q, got %q", i, fixture.CameraID, actual.CameraID)
 		}
 
 		if actual.ImageID != fixture.ImageID {
@@ -970,8 +810,8 @@ func TestListDetections(t *testing.T) {
 			t.Errorf("detection %d: expected captured_at %v, got %v", i, capturedAt, actual.CapturedAt)
 		}
 
-		if actual.TaskID != taskID {
-			t.Errorf("detection %d: expected task ID %q, got %q", i, taskID, actual.TaskID)
+		if actual.TaskID != fixture.TaskID {
+			t.Errorf("detection %d: expected task ID %q, got %q", i, fixture.TaskID, actual.TaskID)
 		}
 
 		if actual.CameraSubscriptionID != fixture.CameraSubscriptionID {
@@ -982,8 +822,8 @@ func TestListDetections(t *testing.T) {
 			t.Errorf("detection %d: expected model ID %q, got %q", i, fixture.ModelID, actual.ModelID)
 		}
 
-		if actual.SubscriptionID == "" {
-			t.Errorf("detection %d: expected subscription ID", i)
+		if actual.SubscriptionID != fixture.SubscriptionID {
+			t.Errorf("detection %d: expected subscription ID %q, got %q", i, fixture.SubscriptionID, actual.SubscriptionID)
 		}
 
 		assertJSONEqual(t, "model snapshot", actual.ModelSnapshot, fixture.ModelSnapshot)

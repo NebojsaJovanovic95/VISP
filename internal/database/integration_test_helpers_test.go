@@ -10,6 +10,51 @@ import (
 	"github.com/google/uuid"
 )
 
+// Test fixture types
+
+type InferenceResultFixture struct {
+	ResultID             string
+	TaskID               string
+	ProcessingDuration   time.Duration
+	DetectionCount       int
+	Detections           []Detection
+	ResultMetadata       []byte
+	ImageID              string
+	CameraID             string
+	SubscriptionID       string
+	CameraSubscriptionID string
+	ModelID              string
+	SubscriptionSnapshot []byte
+	ModelSnapshot        []byte
+	Status               string
+	CreatedAt            time.Time
+	SubmittedAt          *time.Time
+	CompletedAt          *time.Time
+	RetryCount           int
+}
+
+// Test helper fake data
+var testDetections = []Detection{
+	{
+		ClassID:    1,
+		ClassName:  "helmet",
+		Confidence: 0.87,
+		XMin:       0.5,
+		YMin:       0.2,
+		Width:      0.2,
+		Height:     0.3,
+	},
+	{
+		ClassID:    0,
+		ClassName:  "person",
+		Confidence: 0.95,
+		XMin:       0.1,
+		YMin:       0.2,
+		Width:      0.3,
+		Height:     0.4,
+	},
+}
+
 // Test fixture helpers.
 
 func createTestCamera(
@@ -233,6 +278,84 @@ func createInferenceTaskTestFixture(t *testing.T, db *Database, prefix string) I
 		ModelID:              modelID,
 		SubscriptionSnapshot: []byte(`{"subscription_name":"Test Subscription"}`),
 		ModelSnapshot:        []byte(`{"model_name":"Test Model"}`),
+	}
+}
+
+func createInferenceResultTestFixture(
+	t *testing.T,
+	db *Database,
+	prefix string,
+	detections []Detection,
+) InferenceResultFixture {
+	t.Helper()
+
+	cameraID := createTestCamera(t, db, prefix+"camera")
+	modelID := createTestModel(t, db, prefix+"model", "active")
+	subscriptionID := createTestSubscription(
+		t, db, prefix+"subscription", modelID, "active", "30",
+	)
+	cameraSubscriptionID := createTestCameraSubscription(
+		t, db, cameraID, subscriptionID, "active",
+	)
+	imageID := createTestImage(t, db, prefix, cameraID, time.Now())
+
+	subscriptionSnapshot := []byte(`{"subscription_name":"Test Subscription"}`)
+	modelSnapshot := []byte(`{"model_name":"Test Model"}`)
+
+	createdAt := time.Now().UTC().Truncate(time.Microsecond)
+	submittedAt := createdAt.Add(time.Second)
+	completedAt := submittedAt.Add(420 * time.Millisecond)
+
+	taskID := createTestTask(
+		t,
+		db,
+		imageID,
+		cameraSubscriptionID,
+		modelID,
+		subscriptionSnapshot,
+		modelSnapshot,
+		InferenceTaskStatusPending,
+		createdAt,
+		&submittedAt,
+	)
+
+	result := InferenceResult{
+		TaskID:             taskID,
+		Status:             "success",
+		CompletedAt:        completedAt,
+		ProcessingDuration: 420 * time.Millisecond,
+		DetectionCount:     len(detections),
+		ResultMetadata:     []byte(`{"engine_version":"1.0"}`),
+	}
+
+	createdResult, err := db.CreateInferenceResult(
+		context.Background(),
+		result,
+		detections,
+	)
+	if err != nil {
+		t.Fatalf("create inference result fixture: %v", err)
+	}
+
+	return InferenceResultFixture{
+		ResultID:             createdResult.ResultID,
+		TaskID:               taskID,
+		ProcessingDuration:   result.ProcessingDuration,
+		DetectionCount:       len(detections),
+		Detections:           detections,
+		ResultMetadata:       result.ResultMetadata,
+		ImageID:              imageID,
+		CameraID:             cameraID,
+		SubscriptionID:       subscriptionID,
+		CameraSubscriptionID: cameraSubscriptionID,
+		ModelID:              modelID,
+		SubscriptionSnapshot: subscriptionSnapshot,
+		ModelSnapshot:        modelSnapshot,
+		Status:               result.Status,
+		CreatedAt:            createdAt,
+		SubmittedAt:          &submittedAt,
+		CompletedAt:          &completedAt,
+		RetryCount:           0,
 	}
 }
 
