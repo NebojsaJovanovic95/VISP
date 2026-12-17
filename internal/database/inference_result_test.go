@@ -854,3 +854,139 @@ func TestGetInferenceResultWithDetectionsNotFound(t *testing.T) {
 		t.Errorf("expected pgx.ErrNoRows, got %v", err)
 	}
 }
+
+func TestListDetections(t *testing.T) {
+	db := newInferenceTaskTestDB(t)
+	prefix := "list-detections-test-" + uuid.NewString()
+	registerTestCleanup(t, db, prefix)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	fixture := createInferenceTaskTestFixture(t, db, prefix)
+
+	capturedAt := time.Now().UTC().Truncate(time.Microsecond)
+
+	// Update the fixture image timestamp to a known value.
+	_, err := db.pool.Exec(ctx, `
+		UPDATE images
+		SET captured_at = $2
+		WHERE image_id = $1
+	`, fixture.ImageID, capturedAt)
+	if err != nil {
+		t.Fatalf("update image capture time: %v", err)
+	}
+
+	createdAt := time.Now().UTC().Truncate(time.Microsecond)
+
+	taskID := createTestTask(
+		t,
+		db,
+		fixture.ImageID,
+		fixture.CameraSubscriptionID,
+		fixture.ModelID,
+		fixture.SubscriptionSnapshot,
+		fixture.ModelSnapshot,
+		InferenceTaskStatusPending,
+		createdAt,
+		nil,
+	)
+
+	expectedDetections := []Detection{
+		{
+			ClassID:    0,
+			ClassName:  "person",
+			Confidence: 0.95,
+			XMin:       0.1,
+			YMin:       0.2,
+			Width:      0.3,
+			Height:     0.4,
+		},
+		{
+			ClassID:    1,
+			ClassName:  "helmet",
+			Confidence: 0.87,
+			XMin:       0.5,
+			YMin:       0.2,
+			Width:      0.2,
+			Height:     0.3,
+		},
+	}
+
+	result := InferenceResult{
+		TaskID:             taskID,
+		Status:             "success",
+		CompletedAt:        time.Now().UTC().Truncate(time.Microsecond),
+		ProcessingDuration: 420 * time.Millisecond,
+		ResultMetadata:     []byte(`{"engine_version":"1.0"}`),
+	}
+
+	created, err := db.CreateInferenceResult(ctx, result, expectedDetections)
+	if err != nil {
+		t.Fatalf("create inference result: %v", err)
+	}
+
+	records, err := db.ListDetections(ctx, DetectionQuery{ModelID: fixture.ModelID})
+	if err != nil {
+		t.Fatalf("list detections: %v", err)
+	}
+
+	if len(records) != len(expectedDetections) {
+		t.Fatalf("expected %d detections, got %d", len(expectedDetections), len(records))
+	}
+
+	for i, expected := range expectedDetections {
+		actual := records[i]
+
+		if actual.DetectionID == "" {
+			t.Errorf("detection %d: expected generated detection ID", i)
+		}
+
+		if actual.ResultID != created.ResultID {
+			t.Errorf("detection %d: expected result ID %q, got %q", i, created.ResultID, actual.ResultID)
+		}
+
+		if actual.ClassID != expected.ClassID {
+			t.Errorf("detection %d: expected class ID %d, got %d", i, expected.ClassID, actual.ClassID)
+		}
+
+		if actual.ClassName != expected.ClassName {
+			t.Errorf("detection %d: expected class name %q, got %q", i, expected.ClassName, actual.ClassName)
+		}
+
+		if actual.Confidence != expected.Confidence {
+			t.Errorf("detection %d: expected confidence %f, got %f", i, expected.Confidence, actual.Confidence)
+		}
+
+		if actual.CameraID != "" && actual.CameraID == fixture.ImageID {
+			t.Errorf("detection %d: camera ID unexpectedly matches image ID", i)
+		}
+
+		if actual.ImageID != fixture.ImageID {
+			t.Errorf("detection %d: expected image ID %q, got %q", i, fixture.ImageID, actual.ImageID)
+		}
+
+		if !actual.CapturedAt.Equal(capturedAt) {
+			t.Errorf("detection %d: expected captured_at %v, got %v", i, capturedAt, actual.CapturedAt)
+		}
+
+		if actual.TaskID != taskID {
+			t.Errorf("detection %d: expected task ID %q, got %q", i, taskID, actual.TaskID)
+		}
+
+		if actual.CameraSubscriptionID != fixture.CameraSubscriptionID {
+			t.Errorf("detection %d: expected camera subscription ID %q, got %q", i, fixture.CameraSubscriptionID, actual.CameraSubscriptionID)
+		}
+
+		if actual.ModelID != fixture.ModelID {
+			t.Errorf("detection %d: expected model ID %q, got %q", i, fixture.ModelID, actual.ModelID)
+		}
+
+		if actual.SubscriptionID == "" {
+			t.Errorf("detection %d: expected subscription ID", i)
+		}
+
+		assertJSONEqual(t, "model snapshot", actual.ModelSnapshot, fixture.ModelSnapshot)
+		assertJSONEqual(t, "subscription snapshot", actual.SubscriptionSnapshot, fixture.SubscriptionSnapshot)
+	}
+}
