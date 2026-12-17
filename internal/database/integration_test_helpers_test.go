@@ -36,7 +36,7 @@ type InferenceResultFixture struct {
 // Test helper fake data
 var testDetections = []Detection{
 	{
-		ClassID:    1,
+		ClassID:    0,
 		ClassName:  "helmet",
 		Confidence: 0.87,
 		XMin:       0.5,
@@ -45,7 +45,7 @@ var testDetections = []Detection{
 		Height:     0.3,
 	},
 	{
-		ClassID:    0,
+		ClassID:    1,
 		ClassName:  "person",
 		Confidence: 0.95,
 		XMin:       0.1,
@@ -467,4 +467,114 @@ func newInferenceTaskTestDB(t *testing.T) *Database {
 	t.Cleanup(db.Close)
 
 	return db
+}
+
+func assertDetectionRecordsForFixture(
+	t *testing.T,
+	records []DetectionRecord,
+	fixture InferenceResultFixture,
+	expected []Detection,
+) {
+	t.Helper()
+
+	actualByClassID := make(map[int]DetectionRecord)
+
+	for _, record := range records {
+		if record.ResultID == fixture.ResultID {
+			actualByClassID[record.ClassID] = record
+		}
+	}
+
+	if len(actualByClassID) != len(expected) {
+		t.Fatalf(
+			"expected %d detections for result %q, got %d",
+			len(expected),
+			fixture.ResultID,
+			len(actualByClassID),
+		)
+	}
+
+	for _, detection := range expected {
+		actual, ok := actualByClassID[detection.ClassID]
+		if !ok {
+			t.Errorf("expected detection with class ID %d", detection.ClassID)
+			continue
+		}
+
+		if actual.DetectionID == "" {
+			t.Errorf("class ID %d: expected generated detection ID", detection.ClassID)
+		}
+
+		if actual.ClassName != detection.ClassName {
+			t.Errorf("class ID %d: expected class name %q, got %q",
+				detection.ClassID, detection.ClassName, actual.ClassName)
+		}
+
+		if actual.Confidence != detection.Confidence {
+			t.Errorf("class ID %d: expected confidence %f, got %f",
+				detection.ClassID, detection.Confidence, actual.Confidence)
+		}
+
+		if actual.CameraID != fixture.CameraID {
+			t.Errorf("expected camera ID %q, got %q", fixture.CameraID, actual.CameraID)
+		}
+
+		if actual.ImageID != fixture.ImageID {
+			t.Errorf("expected image ID %q, got %q", fixture.ImageID, actual.ImageID)
+		}
+
+		if actual.TaskID != fixture.TaskID {
+			t.Errorf("expected task ID %q, got %q", fixture.TaskID, actual.TaskID)
+		}
+
+		if actual.CameraSubscriptionID != fixture.CameraSubscriptionID {
+			t.Errorf("expected camera subscription ID %q, got %q",
+				fixture.CameraSubscriptionID, actual.CameraSubscriptionID)
+		}
+
+		if actual.ModelID != fixture.ModelID {
+			t.Errorf("expected model ID %q, got %q", fixture.ModelID, actual.ModelID)
+		}
+
+		if actual.SubscriptionID != fixture.SubscriptionID {
+			t.Errorf("expected subscription ID %q, got %q",
+				fixture.SubscriptionID, actual.SubscriptionID)
+		}
+
+		assertJSONEqual(t, "model snapshot", actual.ModelSnapshot, fixture.ModelSnapshot)
+		assertJSONEqual(t, "subscription snapshot", actual.SubscriptionSnapshot, fixture.SubscriptionSnapshot)
+	}
+}
+
+func setFixtureCapturedAt(
+	t *testing.T,
+	ctx context.Context,
+	db *Database,
+	fixture InferenceResultFixture,
+	capturedAt time.Time,
+) {
+	t.Helper()
+
+	_, err := db.pool.Exec(ctx, `
+		UPDATE images
+		SET captured_at = $2
+		WHERE image_id = $1
+	`, fixture.ImageID, capturedAt)
+	if err != nil {
+		t.Fatalf("update image capture time: %v", err)
+	}
+}
+
+func assertNoDetectionsForResult(
+	t *testing.T,
+	records []DetectionRecord,
+	resultID string,
+) {
+	t.Helper()
+
+	for _, record := range records {
+		if record.ResultID == resultID {
+			t.Errorf("unexpected detection for result %q", resultID)
+		}
+	}
 }
