@@ -545,9 +545,9 @@ Deferred: See Punch Item 5 — Inference Task Retry and Automatic Recovery.
 
 Deliverables:
 
-- [ ] Implement standard inference result retrieval.
-- [ ] Implement detailed inference result retrieval, including associated detections and metadata.
-- [ ] Implement detection queries by camera, time range, object class, and confidence.
+- [x] Implement standard inference result retrieval.
+- [x] Implement detailed inference result retrieval, including associated detections and metadata.
+- [x] Implement detection queries by camera, time range, object class, and confidence.
 - [ ] Implement retrieval of images associated with inference results.
 - [ ] Handle images that are no longer physically available in File Storage.
 - [ ] Ensure historical result and detection queries preserve the relationships between cameras, images, CameraSubscriptions, inference tasks, and results.

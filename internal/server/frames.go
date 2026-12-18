@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/NebojsaJovanovic95/VISP/internal/storage"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -27,8 +28,7 @@ func (s *Server) receiveFrameHandler(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFrameSize)
 
 	if err := r.ParseMultipartForm(1 << 20); err != nil {
-		var maxBytesErr *http.MaxBytesError
-		if errors.As(err, &maxBytesErr) {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			http.Error(w, "frame exceeds maximum allowed size", http.StatusRequestEntityTooLarge)
 			return
 		}
@@ -155,12 +155,21 @@ func (s *Server) getImageHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !image.FileAvailable {
-		http.Error(w, "image file is no longer availabel", http.StatusGone)
+		http.Error(w, "image file is no longer available", http.StatusGone)
 		return
 	}
 
 	body, err := s.storage.Download(r.Context(), image.ImageReference)
 	if err != nil {
+		if errors.Is(err, storage.ErrObjectNotFound) {
+			if markErr := s.db.MarkImageUnavailable(r.Context(), imageID); markErr != nil {
+				log.Printf("Failed to mark image %s unavailable: %v", imageID, markErr)
+			}
+
+			http.Error(w, "image file is no longer available", http.StatusGone)
+			return
+		}
+
 		log.Printf("Failed to download image %s: %v", imageID, err)
 		http.Error(w, "failed to retrieve image", http.StatusInternalServerError)
 		return

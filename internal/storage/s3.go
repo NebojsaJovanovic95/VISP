@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 
@@ -11,6 +12,7 @@ import (
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/smithy-go"
 )
 
 // Storage manages the connection to S3-compatible object storage.
@@ -18,6 +20,8 @@ type Storage struct {
 	client *s3.Client
 	bucket string
 }
+
+var ErrObjectNotFound = errors.New("object not found")
 
 // New creates an S3-compatible storage client and verifies connectivity.
 func New(ctx context.Context, cfg config.ObjectStorageConfig) (*Storage, error) {
@@ -93,15 +97,21 @@ func (s *Storage) Upload(
 }
 
 // Download retrieves an object from storage and returns its contents.
-func (s *Storage) Download(
-	ctx context.Context,
-	key string,
-) (io.ReadCloser, error) {
+func (s *Storage) Download(ctx context.Context, key string) (io.ReadCloser, error) {
 	result, err := s.client.GetObject(ctx, &s3.GetObjectInput{
 		Bucket: aws.String(s.bucket),
 		Key:    aws.String(key),
 	})
 	if err != nil {
+		if apiErr, ok := errors.AsType[smithy.APIError](err); ok && apiErr.ErrorCode() == "NoSuchKey" {
+			return nil, fmt.Errorf(
+				"download object %q from S3 bucket %q: %w",
+				key,
+				s.bucket,
+				ErrObjectNotFound,
+			)
+		}
+
 		return nil, fmt.Errorf(
 			"download object %q from S3 bucket %q: %w",
 			key,
