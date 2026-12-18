@@ -51,6 +51,7 @@ type DetectionRecord struct {
 	Detection
 	CameraID             string
 	ImageID              string
+	ImageReference       string
 	CapturedAt           time.Time
 	TaskID               string
 	CameraSubscriptionID string
@@ -246,6 +247,7 @@ func (db *Database) ListDetections(
 			d.height,
 			i.camera_id::text,
 			i.image_id::text,
+			i.image_reference::text,
 			i.captured_at,
 			t.task_id::text,
 			t.camera_subscription_id::text,
@@ -273,6 +275,7 @@ func (db *Database) ListDetections(
 			AND ($8 = '' OR cs.subscription_id::text = $8)
 		ORDER BY
 			i.captured_at DESC,
+			d.class_id,
 			d.detection_id;
 	`,
 		query.CameraID,
@@ -306,6 +309,7 @@ func (db *Database) ListDetections(
 			&record.Detection.Height,
 			&record.CameraID,
 			&record.ImageID,
+			&record.ImageReference,
 			&record.CapturedAt,
 			&record.TaskID,
 			&record.CameraSubscriptionID,
