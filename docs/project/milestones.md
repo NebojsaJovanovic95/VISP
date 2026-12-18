@@ -548,8 +548,8 @@ Deliverables:
 - [x] Implement standard inference result retrieval.
 - [x] Implement detailed inference result retrieval, including associated detections and metadata.
 - [x] Implement detection queries by camera, time range, object class, and confidence.
-- [ ] Implement retrieval of images associated with inference results.
-- [ ] Handle images that are no longer physically available in File Storage.
+- [x] Implement retrieval of images associated with inference results.
+- [x] Handle images that are no longer physically available in File Storage.
 - [ ] Ensure historical result and detection queries preserve the relationships between cameras, images, CameraSubscriptions, inference tasks, and results.
 - [ ] Verify historical data retrieval alongside image retention behaviour.
 - [ ] Add automated tests for result retrieval, detection filtering, and unavailable images.
