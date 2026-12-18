@@ -250,7 +250,17 @@ func TestReceiveFrameHandler(t *testing.T) {
 			case http.MethodGet:
 				object, exists := objects[key]
 				if !exists {
+					w.Header().Set("Content-Type", "application/xml")
 					w.WriteHeader(http.StatusNotFound)
+
+					_, err := io.WriteString(w,
+						`<?xml version="1.0" encoding="UTF-8"?>`+
+							`<Error><Code>NoSuchKey</Code>`+
+							`<Message>The specified key does not exist.</Message></Error>`,
+					)
+					if err != nil {
+						t.Errorf("write missing-object response: %v", err)
+					}
 					return
 				}
 
@@ -340,6 +350,7 @@ func TestReceiveFrameHandler(t *testing.T) {
 			}
 		}()
 	}
+
 	// Construct the frame submission request.
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
@@ -639,6 +650,45 @@ func TestReceiveFrameHandler(t *testing.T) {
 
 	if !bytes.Equal(imageRec.Body.Bytes(), uploadedImage) {
 		t.Error("retrieved image does not match uploaded image")
+	}
+
+	// Simulate an image that is still marked available in the database
+	// but no longer exists in object storage.
+	delete(objects, expectedKey)
+
+	expiredReq := httptest.NewRequest(
+		http.MethodGet,
+		"/api/images/"+response.ImageID,
+		nil,
+	)
+
+	expiredRec := httptest.NewRecorder()
+	server.Router().ServeHTTP(expiredRec, expiredReq)
+
+	if expiredRec.Code != http.StatusGone {
+		t.Fatalf(
+			"expected status %d for expired image, got %d: %s",
+			http.StatusGone,
+			expiredRec.Code,
+			expiredRec.Body.String(),
+		)
+	}
+
+	// Verify that the missing object caused the database record
+	// to be marked unavailable.
+	var fileAvailable bool
+
+	err = testPool.QueryRow(ctx, `
+		SELECT file_available
+		FROM images
+		WHERE image_id = $1
+	`, response.ImageID).Scan(&fileAvailable)
+	if err != nil {
+		t.Fatalf("query image availability: %v", err)
+	}
+
+	if fileAvailable {
+		t.Error("expected image to be marked unavailable after missing object")
 	}
 
 	// Mark the physical image as unavailable while retaining its metadata.
