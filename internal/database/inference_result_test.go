@@ -225,7 +225,17 @@ func TestCreateInferenceResultRollsBackOnDetectionFailure(t *testing.T) {
 		ProcessingDuration: 420 * time.Millisecond,
 	}
 
-	detections := testDetections
+	detections := []Detection{
+		{
+			ClassID:    0,
+			ClassName:  "person",
+			Confidence: 1.5, // Violates the database constraint.
+			XMin:       0.1,
+			YMin:       0.2,
+			Width:      0.3,
+			Height:     0.4,
+		},
+	}
 
 	_, err := db.CreateInferenceResult(ctx, result, detections)
 	if err == nil {
