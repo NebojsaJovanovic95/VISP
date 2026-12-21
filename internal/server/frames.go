@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"mime/multipart"
 	"net/http"
 	"strings"
 	"time"
@@ -23,57 +24,123 @@ type frameMetadata struct {
 	CapturedAt time.Time `json:"captured_at"`
 }
 
-// receiveFrameHandler receives an acquired image and its capture metadata.
-func (s *Server) receiveFrameHandler(w http.ResponseWriter, r *http.Request) {
+type parsedFrameRequest struct {
+	Metadata    frameMetadata
+	ImageFile   multipart.File
+	ImageHeader *multipart.FileHeader
+}
+
+type frameRequestError struct {
+	Status  int
+	Message string
+}
+
+func (e *frameRequestError) Error() string {
+	return e.Message
+}
+
+func parseFrameRequest(
+	w http.ResponseWriter,
+	r *http.Request,
+) (*parsedFrameRequest, error) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFrameSize)
 
 	if err := r.ParseMultipartForm(1 << 20); err != nil {
-		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-			http.Error(w, "frame exceeds maximum allowed size", http.StatusRequestEntityTooLarge)
-			return
+		if r.MultipartForm != nil {
+			_ = r.MultipartForm.RemoveAll()
 		}
 
-		http.Error(w, "invalid multipart request", http.StatusBadRequest)
-		return
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			return nil, &frameRequestError{
+				Status:  http.StatusRequestEntityTooLarge,
+				Message: "frame exceeds maximum allowed size",
+			}
+		}
+
+		return nil, &frameRequestError{
+			Status:  http.StatusBadRequest,
+			Message: "invalid multipart request",
+		}
 	}
-	defer r.MultipartForm.RemoveAll()
+
+	cleanup := func() {
+		_ = r.MultipartForm.RemoveAll()
+	}
 
 	var metadata frameMetadata
 
 	if err := json.Unmarshal([]byte(r.FormValue("metadata")), &metadata); err != nil {
-		http.Error(w, "invalid frame metadata", http.StatusBadRequest)
-		return
+		cleanup()
+		return nil, &frameRequestError{
+			Status:  http.StatusBadRequest,
+			Message: "invalid frame metadata",
+		}
 	}
 
 	if strings.TrimSpace(metadata.CameraID) == "" || metadata.CapturedAt.IsZero() {
-		http.Error(w, "camera_id and captured_at are required", http.StatusBadRequest)
-		return
+		cleanup()
+		return nil, &frameRequestError{
+			Status:  http.StatusBadRequest,
+			Message: "camera_id and captured_at are required",
+		}
 	}
 
 	imageFile, imageHeader, err := r.FormFile("image")
 	if err != nil {
-		http.Error(w, "image file is required", http.StatusBadRequest)
-		return
+		cleanup()
+		return nil, &frameRequestError{
+			Status:  http.StatusBadRequest,
+			Message: "image file is required",
+		}
 	}
-	defer imageFile.Close()
 
-	// Verify that the uploaded file is a PNG image.
+	fail := func(status int, message string) (*parsedFrameRequest, error) {
+		_ = imageFile.Close()
+		cleanup()
+
+		return nil, &frameRequestError{
+			Status:  status,
+			Message: message,
+		}
+	}
+
 	header := make([]byte, 512)
 	n, err := imageFile.Read(header)
 	if err != nil && !errors.Is(err, io.EOF) {
-		http.Error(w, "failed to read image", http.StatusBadRequest)
-		return
+		return fail(http.StatusBadRequest, "failed to read image")
 	}
 
 	if http.DetectContentType(header[:n]) != "image/png" {
-		http.Error(w, "image must be a PNG", http.StatusBadRequest)
-		return
+		return fail(http.StatusBadRequest, "image must be a PNG")
 	}
 
 	if _, err := imageFile.Seek(0, io.SeekStart); err != nil {
-		http.Error(w, "failed to read image", http.StatusInternalServerError)
+		return fail(http.StatusInternalServerError, "failed to read image")
+	}
+
+	return &parsedFrameRequest{
+		Metadata:    metadata,
+		ImageFile:   imageFile,
+		ImageHeader: imageHeader,
+	}, nil
+}
+
+// receiveFrameHandler receives an acquired image and its capture metadata.
+func (s *Server) receiveFrameHandler(w http.ResponseWriter, r *http.Request) {
+	frame, err := parseFrameRequest(w, r)
+	if err != nil {
+		requestErr, ok := errors.AsType[*frameRequestError](err)
+		if !ok {
+			http.Error(w, "invalid frame request", http.StatusBadRequest)
+			return
+		}
+
+		http.Error(w, requestErr.Message, requestErr.Status)
 		return
 	}
+
+	defer frame.ImageFile.Close()
+	defer r.MultipartForm.RemoveAll()
 
 	imageID := uuid.NewString()
 	objectKey := "frames/" + imageID + ".png"
@@ -81,8 +148,8 @@ func (s *Server) receiveFrameHandler(w http.ResponseWriter, r *http.Request) {
 	imageReference, err := s.storage.Upload(
 		r.Context(),
 		objectKey,
-		imageFile,
-		imageHeader.Size,
+		frame.ImageFile,
+		frame.ImageHeader.Size,
 		"image/png",
 	)
 	if err != nil {
@@ -95,31 +162,50 @@ func (s *Server) receiveFrameHandler(w http.ResponseWriter, r *http.Request) {
 		r.Context(),
 		imageID,
 		imageReference,
-		metadata.CameraID,
-		metadata.CapturedAt,
+		frame.Metadata.CameraID,
+		frame.Metadata.CapturedAt,
 	); err != nil {
 		log.Printf("Failed to create image record %s: %v", imageID, err)
 		http.Error(w, "failed to save image metadata", http.StatusInternalServerError)
 		return
 	}
+
 	log.Printf(
 		"Received frame: camera_id=%s captured_at=%s image_id=%s image_reference=%s",
-		metadata.CameraID,
-		metadata.CapturedAt.Format(time.RFC3339Nano),
+		frame.Metadata.CameraID,
+		frame.Metadata.CapturedAt.Format(time.RFC3339Nano),
 		imageID,
 		imageReference,
 	)
 
-	tasks, schedulingErr := s.scheduleInferenceForCamera(r.Context(), metadata.CameraID)
+	tasks, schedulingErr := s.scheduleInferenceForCamera(
+		r.Context(),
+		frame.Metadata.CameraID,
+	)
 	if schedulingErr != nil {
-		log.Printf("Inference scheduling encountered errors for camera %s after receiving image %s: %v", metadata.CameraID, imageID, schedulingErr)
+		log.Printf(
+			"Inference scheduling encountered errors for camera %s after receiving image %s: %v",
+			frame.Metadata.CameraID,
+			imageID,
+			schedulingErr,
+		)
 	}
 
 	if len(tasks) > 0 {
-		log.Printf("Created %d inference task(s) for camera %s after receiving image %s", len(tasks), metadata.CameraID, imageID)
+		log.Printf(
+			"Created %d inference task(s) for camera %s after receiving image %s",
+			len(tasks),
+			frame.Metadata.CameraID,
+			imageID,
+		)
 
 		if err := s.dispatchInferenceTasks(r.Context(), tasks); err != nil {
-			log.Printf("Inference dispatch encountered errors for camera %s after receiving image %s: %v", metadata.CameraID, imageID, err)
+			log.Printf(
+				"Inference dispatch encountered errors for camera %s after receiving image %s: %v",
+				frame.Metadata.CameraID,
+				imageID,
+				err,
+			)
 		}
 	}
 
