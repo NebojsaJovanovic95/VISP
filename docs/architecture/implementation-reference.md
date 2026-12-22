@@ -494,7 +494,9 @@ MODEL_REFERENCE=<REDACTED>
 
 ### 3.2 RabbitMQ Messaging
 
-The Inference Engine consumes inference jobs from RabbitMQ, processes them, and publishes inference results. It retrieves images directly from SeaweedFS.
+RabbitMQ provides asynchronous communication between the VISP Server and Inference Engine.
+
+The Server publishes inference jobs. The Inference Engine consumes jobs, retrieves the referenced image from SeaweedFS, executes inference, and publishes results.
 
 #### Inference Jobs
 
@@ -505,26 +507,27 @@ Jobs contain:
 
 The Engine validates that all three fields are non-empty strings and that the AMQP `CorrelationId` matches `task_id`.
 
+Jobs are consumed from model-specific queues.
+
 #### Inference Results
 
 Results contain:
 - `task_id` - original inference task identifier
-- `status` - `completed` or `failed` ❗
-- `completed_at` - inference completion timestamp, serialized as UTC RFC3339-style JSON timestamp
+- `status` - inference outcome ❗ The result dataclass accepts a string, but the supplied Engine implementation only shows creation of `completed` results.
+- `completed_at` - inference completion timestamp, serialized as UTC ISO 8601
 - `processing_duration` - processing time in nanoseconds
-- `detections` - detected objects, with normalized bounding-box coordinates
+- `detections` - detected objects, including class information, confidence, and normalized bounding-box coordinates
 
-A failed result may include a `failure_reason` AMQP header. ❗ The supplied implementation supports publishing this header, but does not show how failed results are created.
+A result may include a `failure_reason` AMQP header. ❗ The publisher supports this header, but the application callback does not currently publish failed results or supply a failure reason.
 
 #### RabbitMQ Topology
 
 - Jobs exchange: `visp.inference.jobs` (direct, durable)
-- Job queue: `visp.inference.jobs.<model_id>` (durable)
+- Job queues: `visp.inference.jobs.<model_id>` (durable)
 - Job routing key: `model_id`
 - Results exchange: `visp.inference.results` (direct, durable)
 - Results routing key: `inference.result`
-
-❗ The supplied Engine code declares the results exchange but does not declare or bind the results queue. The Server-side implementation is responsible for the shared results queue.
+- Results queue: `visp.inference.results` ❗ Declared and bound by the Server-side implementation; not by the supplied Engine messaging package.
 
 #### Message Properties
 
@@ -532,15 +535,17 @@ A failed result may include a `failure_reason` AMQP header. ❗ The supplied imp
 - Delivery mode: persistent
 - Correlation ID: matches `task_id`
 
-The Engine enables publisher confirmations when publishing results.
+The Engine enables publisher confirmations for result messages.
 
 #### Message Handling
 
-- Valid jobs are decoded into an `InferenceJob`.
-- Invalid JSON, missing or empty fields, and mismatched correlation IDs raise `ValueError`.
-- Results are published with the original `task_id` as the AMQP `CorrelationId`.
-- The Engine acknowledges a consumed job after processing and publishing its result. ❗ Exact acknowledgement/error behaviour depends on the application callback, not shown in this package.
-- Rejected jobs are not requeued (`requeue=False`).
+- The Engine decodes and validates each incoming job.
+- It retrieves the image from SeaweedFS and passes the image bytes to the inference engine.
+- It publishes the inference result before acknowledging the job.
+- If job decoding, image retrieval, inference, or result publishing fails, the application rejects the job without requeueing it.
+- Successful result publication is followed by acknowledgement of the consumed job.
+
+❗ The current application does not publish a `failed` inference result when job processing fails. It rejects the original job instead. This differs from the messaging contract's failed-result flow.
 
 ## 4. Storage
 
