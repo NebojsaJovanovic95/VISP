@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"image"
 	"image/color"
 	"image/png"
@@ -922,4 +923,277 @@ func TestGetImageHandlerInvalidID(t *testing.T) {
 			rec.Code,
 		)
 	}
+}
+
+func TestParseFrameRequest(t *testing.T) {
+	tests := []struct {
+		name            string
+		metadata        string
+		includeMetadata bool
+		image           []byte
+		includeImage    bool
+		wantStatus      int
+		wantMessage     string
+	}{
+		{
+			name:         "missing metadata",
+			includeImage: true,
+			image:        validTestPNG(t),
+			wantStatus:   http.StatusBadRequest,
+			wantMessage:  "invalid frame metadata",
+		},
+		{
+			name:            "invalid metadata JSON",
+			metadata:        "{invalid json}",
+			includeMetadata: true,
+			includeImage:    true,
+			image:           validTestPNG(t),
+			wantStatus:      http.StatusBadRequest,
+			wantMessage:     "invalid frame metadata",
+		},
+		{
+			name:            "missing camera ID",
+			metadata:        `{"captured_at":"2026-11-20T18:30:00Z"}`,
+			includeMetadata: true,
+			includeImage:    true,
+			image:           validTestPNG(t),
+			wantStatus:      http.StatusBadRequest,
+			wantMessage:     "camera_id and captured_at are required",
+		},
+		{
+			name:            "missing capture timestamp",
+			metadata:        `{"camera_id":"camera-123"}`,
+			includeMetadata: true,
+			includeImage:    true,
+			image:           validTestPNG(t),
+			wantStatus:      http.StatusBadRequest,
+			wantMessage:     "camera_id and captured_at are required",
+		},
+		{
+			name:            "missing image",
+			metadata:        validTestMetadata(),
+			includeMetadata: true,
+			wantStatus:      http.StatusBadRequest,
+			wantMessage:     "image file is required",
+		},
+		{
+			name:            "invalid image",
+			metadata:        validTestMetadata(),
+			includeMetadata: true,
+			includeImage:    true,
+			image:           []byte("not a PNG image"),
+			wantStatus:      http.StatusBadRequest,
+			wantMessage:     "image must be a PNG",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := newFrameMultipartRequest(
+				t,
+				tt.metadata,
+				tt.includeMetadata,
+				tt.image,
+				tt.includeImage,
+			)
+
+			rec := httptest.NewRecorder()
+
+			_, err := parseFrameRequest(rec, req)
+			if err == nil {
+				t.Fatal("expected parsing error")
+			}
+
+			requestErr, ok := errors.AsType[*frameRequestError](err)
+			if !ok {
+				t.Fatalf("expected frameRequestError, got %T", err)
+			}
+
+			if requestErr.Status != tt.wantStatus {
+				t.Errorf("expected status %d, got %d",
+					tt.wantStatus, requestErr.Status)
+			}
+
+			if requestErr.Message != tt.wantMessage {
+				t.Errorf("expected message %q, got %q",
+					tt.wantMessage, requestErr.Message)
+			}
+		})
+	}
+}
+
+func TestParseFrameRequestInvalidMultipart(t *testing.T) {
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/api/frames",
+		bytes.NewBufferString("invalid request"),
+	)
+	req.Header.Set("Content-Type", "application/json")
+
+	rec := httptest.NewRecorder()
+
+	_, err := parseFrameRequest(rec, req)
+	if err == nil {
+		t.Fatal("expected parsing error")
+	}
+
+	requestErr, ok := errors.AsType[*frameRequestError](err)
+	if !ok {
+		t.Fatalf("expected frameRequestError, got %T", err)
+	}
+
+	if requestErr.Status != http.StatusBadRequest {
+		t.Errorf("expected status %d, got %d",
+			http.StatusBadRequest, requestErr.Status)
+	}
+
+	if requestErr.Message != "invalid multipart request" {
+		t.Errorf("unexpected error message: %q", requestErr.Message)
+	}
+}
+
+func TestParseFrameRequestOversized(t *testing.T) {
+	// The image alone exceeds the request size limit.
+	oversizedImage := bytes.Repeat([]byte("x"), maxFrameSize)
+
+	req := newFrameMultipartRequest(
+		t,
+		validTestMetadata(),
+		true,
+		oversizedImage,
+		true,
+	)
+
+	rec := httptest.NewRecorder()
+
+	_, err := parseFrameRequest(rec, req)
+	if err == nil {
+		t.Fatal("expected parsing error")
+	}
+
+	requestErr, ok := errors.AsType[*frameRequestError](err)
+	if !ok {
+		t.Fatalf("expected frameRequestError, got %T", err)
+	}
+
+	if requestErr.Status != http.StatusRequestEntityTooLarge {
+		t.Errorf("expected status %d, got %d",
+			http.StatusRequestEntityTooLarge, requestErr.Status)
+	}
+
+	if requestErr.Message != "frame exceeds maximum allowed size" {
+		t.Errorf("unexpected error message: %q", requestErr.Message)
+	}
+}
+
+func TestParseFrameRequestValid(t *testing.T) {
+	expectedImage := validTestPNG(t)
+
+	req := newFrameMultipartRequest(
+		t,
+		validTestMetadata(),
+		true,
+		expectedImage,
+		true,
+	)
+
+	rec := httptest.NewRecorder()
+
+	parsed, err := parseFrameRequest(rec, req)
+	if err != nil {
+		t.Fatalf("parse valid frame request: %v", err)
+	}
+
+	defer parsed.ImageFile.Close()
+	defer req.MultipartForm.RemoveAll()
+
+	if parsed.Metadata.CameraID != "camera-123" {
+		t.Errorf("expected camera ID %q, got %q",
+			"camera-123", parsed.Metadata.CameraID)
+	}
+
+	expectedCapturedAt := time.Date(
+		2026, 11, 20, 18, 30, 0, 0, time.UTC,
+	)
+
+	if !parsed.Metadata.CapturedAt.Equal(expectedCapturedAt) {
+		t.Errorf("expected captured_at %s, got %s",
+			expectedCapturedAt, parsed.Metadata.CapturedAt)
+	}
+
+	if parsed.ImageHeader.Filename != "frame.png" {
+		t.Errorf("expected filename %q, got %q",
+			"frame.png", parsed.ImageHeader.Filename)
+	}
+
+	gotImage, err := io.ReadAll(parsed.ImageFile)
+	if err != nil {
+		t.Fatalf("read parsed image: %v", err)
+	}
+
+	if !bytes.Equal(gotImage, expectedImage) {
+		t.Error("parsed image does not match submitted image")
+	}
+}
+
+func newFrameMultipartRequest(
+	t *testing.T,
+	metadata string,
+	includeMetadata bool,
+	imageData []byte,
+	includeImage bool,
+) *http.Request {
+	t.Helper()
+
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+
+	if includeMetadata {
+		if err := writer.WriteField("metadata", metadata); err != nil {
+			t.Fatalf("write metadata: %v", err)
+		}
+	}
+
+	if includeImage {
+		imagePart, err := writer.CreateFormFile("image", "frame.png")
+		if err != nil {
+			t.Fatalf("create image part: %v", err)
+		}
+
+		if _, err := imagePart.Write(imageData); err != nil {
+			t.Fatalf("write image: %v", err)
+		}
+	}
+
+	if err := writer.Close(); err != nil {
+		t.Fatalf("close multipart writer: %v", err)
+	}
+
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/api/frames",
+		&body,
+	)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+
+	return req
+}
+
+func validTestMetadata() string {
+	return `{"camera_id":"camera-123","captured_at":"2026-11-20T18:30:00Z"}`
+}
+
+func validTestPNG(t *testing.T) []byte {
+	t.Helper()
+
+	var buf bytes.Buffer
+
+	img := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	img.Set(0, 0, color.RGBA{R: 255, A: 255})
+
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatalf("encode test PNG: %v", err)
+	}
+
+	return buf.Bytes()
 }
