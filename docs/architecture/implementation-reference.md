@@ -603,6 +603,45 @@ flowchart TB
     S3 -->|Retrieve image| STORAGE[("SeaweedFS")]
 ```
 
+```mermaid
+classDiagram
+    class InferenceApplication {
+        -RabbitMQClient messaging
+        -S3Storage storage
+        -InferenceEngine engine
+        +run()
+        +close()
+        -_on_job()
+    }
+
+    class RabbitMQClient {
+        +consume()
+        +publish()
+        +ack()
+        +nack()
+        +close()
+    }
+
+    class S3Storage {
+        +get_image()
+    }
+
+    class InferenceEngine {
+        -Model model
+        +detect()
+    }
+
+    class Model {
+        -model_id
+        -YOLO model
+        +detect()
+    }
+
+    InferenceApplication *-- RabbitMQClient
+    InferenceApplication *-- S3Storage
+    InferenceApplication *-- InferenceEngine
+    InferenceEngine *-- Model
+```
 ### Configuration
 
 - `VISP_RABBITMQ_URL` – RabbitMQ connection URL.
