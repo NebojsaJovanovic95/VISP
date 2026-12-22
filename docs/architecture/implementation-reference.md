@@ -9,6 +9,18 @@ This document outlines how architecture is actually implemented.
 - 🤖 - consult the AI
 - 💻 - consult code implemented
 
+## System
+
+```mermaid
+flowchart TD
+    CA[Camera Acquisition] <-->|HTTP| S[VISP Server]
+    S <-->|PostgreSQL| DB[(PostgreSQL)]
+    S <-->|S3 API| FS[(SeaweedFS)]
+    S <-->|RabbitMQ| RMQ[RabbitMQ]
+    RMQ <-->|Jobs and Results| IE[Inference Engine]
+    IE <-->|S3 API| FS
+```
+
 ## Database
 
 Postgres is used for database
@@ -233,7 +245,7 @@ CREATE INDEX idx_tasks_model_id
 ON inference_tasks(model_id);
 
 CREATE INDEX idx_tasks_status_created_at
-ON inference_tasks(status, created_at);
+ON inference_tasks(status, submitted_at);
 
 CREATE INDEX idx_tasks_camera_subscription_created_at
 ON inference_tasks(camera_subscription_id, created_at DESC)
@@ -412,3 +424,121 @@ ALTER TABLE inference_tasks
 RENAME COLUMN created_at TO submitted_at;
 
 ```
+
+## 2. Environment Configuration
+
+### PostgresDB
+
+```dotenv
+POSTGRES_HOST=<REDACTED>
+POSTGRES_PORT=<REDACTED>
+POSTGRES_DB=<REDACTED>
+POSTGRES_USER=<REDACTED>
+POSTGRES_PASSWORD=<REDACTED>
+POSTGRES_SSLMODE=<REDACTED>
+```
+
+### RTSP
+
+```dotenv
+RTSP_URL=<REDACTED>
+```
+
+### S3-compatible object storage
+
+```dotenv
+S3_ENDPOINT=<REDACTED>
+S3_REGION=<REDACTED>
+S3_BUCKET=<REDACTED>
+S3_ACCESS_KEY=<REDACTED>
+S3_SECRET_KEY=<REDACTED>
+```
+
+### Image Retention
+
+```dotenv
+IMAGE_RETENTION_PERIOD=<REDACTED>
+IMAGE_RETENTION_CHECK_INTERVAL=<REDACTED>
+```
+
+### RabbitMQ
+
+```dotenv
+VISP_RABBITMQ_URL=<REDACTED>
+```
+
+### Inference Engine
+
+```dotenv
+TEST_MODEL_ID=<REDACTED>
+MODEL_REFERENCE=<REDACTED>
+```
+
+## 3. Communication Contracts
+
+### 3.1 HTTP API
+
+#### Acquisition–Server API
+
+- GET /api/cameras
+- POST /api/frames
+- POST /api/heartbeat
+- POST /api/cameras/{camera_id}/status
+
+#### Server API
+
+- Image retrieval
+- Inference result retrieval
+- Detection queries
+- Other implemented endpoints
+
+### 3.2 RabbitMQ Messaging
+
+The Server publishes inference jobs to the Inference Engine. The Engine retrieves the referenced image from SeaweedFS, executes inference, and publishes the result. The Server handles result persistence and task status updates.
+
+#### Inference Jobs
+
+Jobs contain:
+- `task_id` - inference task identifier
+- `model_id` - model identifier, used for routing
+- `image_reference` - image location in File Storage
+
+The Server persists the task before publishing the job. It uses publisher confirmations and sets the AMQP `CorrelationId` to `task_id`.
+
+#### Inference Results
+
+Results contain:
+- `task_id` - original inference task identifier
+- `status` - `completed` or `failed`
+- `completed_at` - inference completion timestamp
+- `processing_duration` - processing time in nanoseconds
+- `detections` - detected objects, with normalized bounding-box coordinates
+
+Failed results may include a `failure_reason` AMQP header. Failed results do not create inference result or detection records.
+
+#### RabbitMQ Topology
+
+- Jobs exchange: `visp.inference.jobs` (direct)
+- Job queues: `visp.inference.jobs.<model_id>` (durable)
+- Job routing key: `model_id`
+- Results exchange: `visp.inference.results` (direct)
+- Results queue: `visp.inference.results` (durable)
+- Result routing key: `inference.result`
+
+Messages use JSON serialization. Job messages are persistent.
+
+#### Result Processing
+
+The Server validates the result's `task_id` and AMQP `CorrelationId` before processing.
+
+- `completed` - persists the result and detections, then marks the task completed.
+- `failed` - marks the task failed.
+- Duplicate results are acknowledged without being persisted again.
+- Invalid messages are rejected without requeueing.
+- Processing errors leave messages unacknowledged for RabbitMQ redelivery when the consumer connection or channel closes.
+
+The initial implementation has no application-level retries or automatic recovery.
+
+## 4. Storage
+
+## 5. Test Infrastructure
