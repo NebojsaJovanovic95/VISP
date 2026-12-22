@@ -487,10 +487,18 @@ MODEL_REFERENCE=<REDACTED>
 
 #### Server API
 
-- Image retrieval
-- Inference result retrieval
-- Detection queries
-- Other implemented endpoints
+
+| Method | Endpoint | Description | Status |
+|---|---|---|---|
+| GET | `/health` | Health check | Implemented |
+| GET | `/api/cameras` | List registered cameras | Implemented |
+| POST | `/api/frames` | Receive camera frames | Implemented |
+| POST | `/api/heartbeat` | Receive acquisition heartbeat | Implemented |
+| POST | `/api/cameras/{camera_id}/status` | Update camera connection status | Implemented |
+| GET | `/api/images/{image_id}` | Retrieve an image | Implemented |
+| GET | `/api/detections` | Query detections by camera, time range, object class, and confidence | ❗ Pending – Milestone 8 |
+| POST | `/api/images` | Retrieve image metadata for multiple image IDs | ❗ Pending – Milestone 8 |
+
 
 ### 3.2 RabbitMQ Messaging
 
@@ -548,5 +556,63 @@ The Engine enables publisher confirmations for result messages.
 ❗ The current application does not publish a `failed` inference result when job processing fails. It rejects the original job instead. This differs from the messaging contract's failed-result flow.
 
 ## 4. Storage
+
+## 5. Inference Engine
+
+Python application responsible for executing computer vision inference jobs.
+
+- **Application:** `InferenceApplication` coordinates RabbitMQ messaging, S3 storage, and the inference engine.
+- **Job consumption:** Consumes jobs from the model-specific queue `visp.inference.jobs.<model_id>`.
+- **Job validation:** Validates the JSON payload fields (`task_id`, `model_id`, `image_reference`) and checks that the AMQP `CorrelationId` matches `task_id`.
+- **Image retrieval:** Retrieves image bytes directly from SeaweedFS using the S3 API and the supplied `image_reference`.
+- **Image decoding:** Opens image bytes using Pillow.
+- **Model loading:** Loads the configured model during `InferenceEngine` initialization using `model_reference`.
+- **Inference:** Executes object detection using Ultralytics YOLO.
+- **Detection output:** Returns `class_id`, `class_name`, `confidence`, `x_min`, `y_min`, `width`, and `height`. Bounding-box coordinates are normalized relative to the original image dimensions.
+- **Result publishing:** Publishes results to `visp.inference.results` using routing key `inference.result`. The result includes `task_id`, status, completion timestamp, processing duration in nanoseconds, and detections.
+- **Acknowledgement:** Acknowledges the consumed job after successful result publication. Processing or publishing errors result in rejection without requeueing.
+- **Database access:** None. The Engine does not communicate with PostgreSQL or the Server API.
+- **Storage access:** Read-only access to SeaweedFS.
+
+❗ The current implementation produces `completed` results. Although the result publisher supports a `failure_reason` header, the application does not currently publish `failed` results. Processing failures reject the original job without requeueing.
+
+❗ The configured `model_id` determines the queue consumed by the Engine. The decoded job's `model_id` is checked for presence but is not explicitly compared against the configured model ID.
+
+```mermaid
+flowchart TB
+    subgraph IE["Inference Engine Application"]
+        direction TB
+
+        APP["InferenceApplication"]
+
+        subgraph COMPONENTS["Internal Components"]
+            direction LR
+            RMQ["RabbitMQClient"]
+            S3["S3Storage"]
+            ENGINE["InferenceEngine"]
+
+            ENGINE --> MODEL["Model"]
+        end
+
+        APP --> RMQ
+        APP --> S3
+        APP --> ENGINE
+    end
+
+    RMQ <-->|Consume jobs / Publish results| BROKER[("RabbitMQ")]
+    S3 -->|Retrieve image| STORAGE[("SeaweedFS")]
+```
+
+### Configuration
+
+- `VISP_RABBITMQ_URL` – RabbitMQ connection URL.
+- `TEST_MODEL_ID` – Model identifier used for queue selection and model configuration.
+- `S3_ENDPOINT` – S3-compatible storage endpoint.
+- `S3_REGION` – S3 region.
+- `S3_BUCKET` – Storage bucket.
+- `S3_ACCESS_KEY` / `S3_SECRET_KEY` – Storage credentials.
+- `MODEL_REFERENCE` – Model artifact reference.
+
+❗ `TEST_MODEL_ID` is the environment variable currently used by the implementation.
 
 ## 5. Test Infrastructure
