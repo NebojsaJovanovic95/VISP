@@ -181,7 +181,9 @@ func (db *Database) GetInferenceResultWithDetections(
 			height
 		FROM detections
 		WHERE result_id = $1
-		ORDER BY detection_id;
+		ORDER BY
+			class_id,
+			detection_id;
 	`, resultID)
 	if err != nil {
 		return InferenceResult{}, nil, fmt.Errorf(

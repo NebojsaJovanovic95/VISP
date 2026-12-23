@@ -36,6 +36,15 @@ type Image struct {
 	FileAvailable  bool
 }
 
+// ImageQuery outlines filters for images recovered, empty ImageIds list means any ImageID
+type ImageQuery struct {
+	ImageIDs      []string
+	CameraID      string
+	From          *time.Time
+	To            *time.Time
+	FileAvailable *bool
+}
+
 // New creates a database connection pool and verifies connectivity.
 func New(ctx context.Context, cfg config.DatabaseConfig) (*Database, error) {
 	connURL := url.URL{
@@ -302,4 +311,65 @@ func (db *Database) GetLatestAvailableImageByCameraID(
 	}
 
 	return image, nil
+}
+
+func (db *Database) ListImages(
+	ctx context.Context,
+	query ImageQuery,
+) ([]Image, error) {
+	rows, err := db.pool.Query(ctx, `
+        SELECT
+            image_id::text,
+            image_reference,
+            camera_id::text,
+            camera_snapshot,
+            captured_at,
+            file_available
+        FROM images
+        WHERE
+            (COALESCE(cardinality($1::text[]), 0) = 0
+                OR image_id::text = ANY($1::text[]))
+            AND ($2 = '' OR camera_id::text = $2)
+            AND ($3::timestamptz IS NULL OR captured_at >= $3)
+            AND ($4::timestamptz IS NULL OR captured_at < $4)
+            AND ($5::boolean IS NULL OR file_available = $5)
+        ORDER BY
+            captured_at DESC,
+            image_id;
+    `,
+		query.ImageIDs,
+		query.CameraID,
+		query.From,
+		query.To,
+		query.FileAvailable,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list images: %w", err)
+	}
+	defer rows.Close()
+
+	images := make([]Image, 0, len(query.ImageIDs))
+
+	for rows.Next() {
+		var image Image
+
+		if err := rows.Scan(
+			&image.ImageID,
+			&image.ImageReference,
+			&image.CameraID,
+			&image.CameraSnapshot,
+			&image.CapturedAt,
+			&image.FileAvailable,
+		); err != nil {
+			return nil, fmt.Errorf("scan image: %w", err)
+		}
+
+		images = append(images, image)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate images: %w", err)
+	}
+
+	return images, nil
 }

@@ -1083,3 +1083,146 @@ func createTestInferenceResult(t *testing.T, ctx context.Context, tx pgx.Tx) str
 
 	return resultID
 }
+
+// More modern testing methodology
+
+// Tests retrieval of images from database
+func TestListImages(t *testing.T) {
+	db := newInferenceTaskTestDB(t)
+	prefix := "list-images-test-" + uuid.NewString()
+	registerTestCleanup(t, db, prefix)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	cameraA := createTestCamera(t, db, prefix+"camera-a")
+	cameraB := createTestCamera(t, db, prefix+"camera-b")
+
+	baseTime := time.Now().UTC().Truncate(time.Microsecond).Add(-4 * time.Hour)
+
+	imageAOld := createTestImage(t, db, prefix, cameraA, baseTime)
+	imageARecent := createTestImage(t, db, prefix, cameraA, baseTime.Add(time.Hour))
+	imageAUnavailable := createTestImage(t, db, prefix, cameraA, baseTime.Add(2*time.Hour))
+	imageBRecent := createTestImage(t, db, prefix, cameraB, baseTime.Add(3*time.Hour))
+
+	if err := db.MarkImageUnavailable(ctx, imageAUnavailable); err != nil {
+		t.Fatalf("mark image unavailable: %v", err)
+	}
+
+	from := baseTime.Add(time.Hour)
+	to := baseTime.Add(3 * time.Hour)
+	unavailable := false
+
+	tests := []struct {
+		name  string
+		query ImageQuery
+		want  []string
+	}{
+		{
+			name: "image IDs",
+			query: ImageQuery{
+				ImageIDs: []string{imageAOld, imageBRecent},
+			},
+			want: []string{imageBRecent, imageAOld},
+		},
+		{
+			name: "camera ID",
+			query: ImageQuery{
+				CameraID: cameraA,
+			},
+			want: []string{
+				imageAUnavailable,
+				imageARecent,
+				imageAOld,
+			},
+		},
+		{
+			name: "capture time range",
+			query: ImageQuery{
+				CameraID: cameraA,
+				From:     &from,
+				To:       &to,
+			},
+			want: []string{imageAUnavailable, imageARecent},
+		},
+		{
+			name: "file availability",
+			query: ImageQuery{
+				CameraID:      cameraA,
+				FileAvailable: &unavailable,
+			},
+			want: []string{imageAUnavailable},
+		},
+		{
+			name: "empty image IDs with other filters",
+			query: ImageQuery{
+				ImageIDs: []string{},
+				CameraID: cameraA,
+				From:     &from,
+			},
+			want: []string{
+				imageAUnavailable,
+				imageARecent,
+			},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			images, err := db.ListImages(ctx, test.query)
+			if err != nil {
+				t.Fatalf("list images: %v", err)
+			}
+
+			if len(images) != len(test.want) {
+				t.Fatalf("expected %d images, got %d", len(test.want), len(images))
+			}
+
+			for i, expectedID := range test.want {
+				if images[i].ImageID != expectedID {
+					t.Errorf(
+						"image %d: expected ID %q, got %q",
+						i,
+						expectedID,
+						images[i].ImageID,
+					)
+				}
+			}
+		})
+	}
+
+	images, err := db.ListImages(ctx, ImageQuery{
+		ImageIDs: []string{imageARecent},
+	})
+	if err != nil {
+		t.Fatalf("list image metadata: %v", err)
+	}
+
+	if len(images) != 1 {
+		t.Fatalf("expected 1 image, got %d", len(images))
+	}
+
+	image := images[0]
+
+	if image.ImageReference != prefix+imageARecent+".png" {
+		t.Errorf("expected image reference %q, got %q",
+			prefix+imageARecent+".png", image.ImageReference)
+	}
+
+	if image.CameraID != cameraA {
+		t.Errorf("expected camera ID %q, got %q", cameraA, image.CameraID)
+	}
+
+	if !image.CapturedAt.Equal(baseTime.Add(time.Hour)) {
+		t.Errorf("expected captured_at %v, got %v",
+			baseTime.Add(time.Hour), image.CapturedAt)
+	}
+
+	if !image.FileAvailable {
+		t.Error("expected image file to be available")
+	}
+
+	if len(image.CameraSnapshot) == 0 {
+		t.Error("expected camera snapshot")
+	}
+}
