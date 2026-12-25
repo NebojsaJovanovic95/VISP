@@ -562,13 +562,13 @@ Deliverables:
 
 Deliverables:
 
-- Integrate all platform components.
-- Implement the Compose-compatible deployment configuration.
-- Verify communication between independent components.
-- Test the complete camera-to-inference-to-result workflow.
-- Test component restart and failure scenarios.
-- Verify database integrity and image storage behaviour.
-- Document installation, configuration, and operation.
+- [ ] Integrate all platform components.
+- [ ] Implement the Compose-compatible deployment configuration.
+- [ ] Verify communication between independent components.
+- [ ] Test the complete camera-to-inference-to-result workflow.
+- [ ] Test component restart and failure scenarios.
+- [ ] Verify database integrity and image storage behaviour.
+- [ ] Document installation, configuration, and operation.
 
 **Outcome:** A functional initial VISP deployment capable of acquiring images from network cameras, processing them through a computer vision model, and retrieving historical results.
 

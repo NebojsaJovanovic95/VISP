@@ -21,7 +21,7 @@ The frame submission handler does not perform an additional database existence c
 
 **Revisit:** During security hardening and distributed deployment planning.
 
-### Punch item 2 — Systems Completion-Aligned Verification and Documentation
+## Punch item 2 — Systems Completion-Aligned Verification and Documentation
 
 **Status:** Deferred
 
@@ -189,4 +189,5 @@ Automatic reconnection and recovery remain outstanding and are required for the 
 Need to go over all tests and sort them out
 Use the fixture as done in more recent db tests and have them all consistent
 Resolve gargantuous tests that are hard to follow and understand
-Reorganize the packages and what functions sit where
+Reorganize the packages and what functions sit where then we can write the package reference document
+check image retention - does the image record reflect s3 availability correctly - the image record shows that the image is not available but a quick check with seaweed shows otherwise
