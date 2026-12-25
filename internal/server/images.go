@@ -11,8 +11,28 @@ import (
 	"github.com/NebojsaJovanovic95/VISP/internal/database"
 )
 
+type imageResponse struct {
+	ImageID        string          `json:"image_id"`
+	ImageReference string          `json:"image_reference"`
+	CameraID       string          `json:"camera_id"`
+	CameraSnapshot json.RawMessage `json:"camera_snapshot"`
+	CapturedAt     time.Time       `json:"captured_at"`
+	FileAvailable  bool            `json:"file_available"`
+}
+
+func buildImageResponse(image database.Image) imageResponse {
+	return imageResponse{
+		ImageID:        image.ImageID,
+		ImageReference: image.ImageReference,
+		CameraID:       image.CameraID,
+		CameraSnapshot: json.RawMessage(image.CameraSnapshot),
+		CapturedAt:     image.CapturedAt,
+		FileAvailable:  image.FileAvailable,
+	}
+}
+
 type imagesResponse struct {
-	Images []database.Image `json:"images"`
+	Images []imageResponse `json:"images"`
 }
 
 func parseImageQuery(r *http.Request) (database.ImageQuery, error) {
@@ -76,7 +96,13 @@ func (s *Server) getImagesHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	response := imagesResponse{Images: images}
+	imageResponses := make([]imageResponse, 0, len(images))
+
+	for _, image := range images {
+		imageResponses = append(imageResponses, buildImageResponse(image))
+	}
+
+	response := imagesResponse{Images: imageResponses}
 
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(response); err != nil {

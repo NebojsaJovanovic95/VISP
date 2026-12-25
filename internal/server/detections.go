@@ -11,14 +11,14 @@ import (
 	"github.com/NebojsaJovanovic95/VISP/internal/database"
 )
 
-type detectionsResponse struct {
-	Detections []database.DetectionRecord `json:"detections"`
-	Images     []imageReference           `json:"images"`
-}
-
 type imageReference struct {
 	ImageID        string `json:"image_id"`
 	ImageReference string `json:"image_reference"`
+}
+
+type detectionsResponse struct {
+	Detections []database.DetectionRecord `json:"detections"`
+	Images     []imageReference           `json:"images"`
 }
 
 func parseDetectionQuery(r *http.Request) (database.DetectionQuery, error) {
@@ -99,11 +99,13 @@ func (s *Server) getDetectionsHandler(w http.ResponseWriter, r *http.Request) {
 	query, err := parseDetectionQuery(r)
 	if err != nil {
 		http.Error(w, "malformed URL query", http.StatusBadRequest)
+		return
 	}
 
 	detectionRecords, err := s.db.ListDetections(r.Context(), query)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
 	}
 
 	response := buildDetectionsResponse(detectionRecords)

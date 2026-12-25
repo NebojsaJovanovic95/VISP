@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -49,16 +50,16 @@ type DetectionQuery struct {
 // DetectionRecord represents a detection with its historical inference context.
 type DetectionRecord struct {
 	Detection
-	CameraID             string
-	ImageID              string
-	ImageReference       string
-	CapturedAt           time.Time
-	TaskID               string
-	CameraSubscriptionID string
-	ModelID              string
-	SubscriptionID       string
-	ModelSnapshot        []byte
-	SubscriptionSnapshot []byte
+	CameraID             string    `json:"camera_id"`
+	ImageID              string    `json:"image_id"`
+	ImageReference       string    `json:"image_reference"`
+	CapturedAt           time.Time `json:"captured_at"`
+	TaskID               string    `json:"task_id"`
+	CameraSubscriptionID string    `json:"camera_subscription_id"`
+	ModelID              string    `json:"model_id"`
+	SubscriptionID       string    `json:"subscription_id"`
+	ModelSnapshot        json.RawMessage
+	SubscriptionSnapshot json.RawMessage
 }
 
 // CreateInferenceResult persists an inference result and its detections atomically.

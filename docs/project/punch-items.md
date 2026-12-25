@@ -182,3 +182,11 @@ The current implementation reports camera disconnection, but requires the acquis
 Automatic reconnection and recovery remain outstanding and are required for the initial release.
 
 **Revisit:** During completion of the initial release, before Milestone 4 can be considered fully complete.
+
+
+## Punch Item 7 - Testing Rework
+
+Need to go over all tests and sort them out
+Use the fixture as done in more recent db tests and have them all consistent
+Resolve gargantuous tests that are hard to follow and understand
+Reorganize the packages and what functions sit where

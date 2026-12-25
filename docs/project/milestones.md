@@ -550,8 +550,8 @@ Deliverables:
 - [x] Implement detection queries by camera, time range, object class, and confidence.
 - [x] Implement retrieval of images associated with inference results.
 - [x] Handle images that are no longer physically available in File Storage.
-- [ ] Ensure historical result and detection queries preserve the relationships between cameras, images, CameraSubscriptions, inference tasks, and results.
-- [ ] Verify historical data retrieval alongside image retention behaviour.
+- [x] Ensure historical result and detection queries preserve the relationships between cameras, images, CameraSubscriptions, inference tasks, and results.
+- [x] Verify historical data retrieval alongside image retention behaviour.
 - [ ] Add automated tests for result retrieval, detection filtering, and unavailable images.
 
 **Outcome:** VISP can query and retrieve historical inference results, detections, and associated images through its API.
