@@ -77,7 +77,8 @@ The server package implements the VISP HTTP API and coordinates the server-side 
 
 #### Inference Flow
 
-```flowchart TD
+```mermaid
+flowchart TD
     A["frames.go<br/>receiveFrameHandler"] --> B["inference_scheduler.go<br/>scheduleInferenceForCamera"]
 
     subgraph S["inference_scheduler.go"]
@@ -119,7 +120,8 @@ The server package implements the VISP HTTP API and coordinates the server-side 
     Y --> Q
 ```
 
-```flowchart TD
+```mermaid
+flowchart TD
   A[Client submits GET /api/detections with filters]
 
   subgraph Server
