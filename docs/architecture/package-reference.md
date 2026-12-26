@@ -67,25 +67,113 @@ inference_result.go
 inference_result_test.go
 rabbitmq.go
 rabbitmq_test.go
-# Server
-cameras.go
-frames.go
-frames_test.go
-inference_dispatch.go
-inference_dispatch_integration_test.go
-inference_dispatch_test.go
-inference_results.go
-inference_results_integration_test.go
-inference_results_test.go
-inference_scheduler.go
-inference_scheduler_integration_test.go
-inference_scheduler_test.go
-middleware.go
-middleware_test.go
-retention.go
-retention_test.go
-server.go
-server_test.go
+## Server Package Inventory
+
+**Package:** `internal/server`
+
+The server package implements the VISP HTTP API and coordinates the server-side inference workflow. It handles incoming camera requests, image storage and retrieval, inference scheduling and messaging, historical result retrieval, and image retention.
+
+### Operational Flows
+
+#### Inference Flow
+
+```flowchart TD
+    A["frames.go<br/>receiveFrameHandler"] --> B["inference_scheduler.go<br/>scheduleInferenceForCamera"]
+
+    subgraph S["inference_scheduler.go"]
+        B --> C["buildInferenceTaskSnapshots"]
+        C --> D["isInferenceDue"]
+        C --> E["isImageWithinMaxAge"]
+        D --> F{"Due and eligible?"}
+        E --> F
+        F -->|Yes| G["Create inference tasks<br/>in PostgreSQL"]
+        F -->|No| H["Skip assignment"]
+        G --> I["isDuplicateInferenceTaskError"]
+    end
+
+    I --> J["inference_dispatch.go<br/>dispatchInferenceTasks"]
+
+    subgraph D["inference_dispatch.go"]
+        J --> K["initializeInferenceJobDispatch<br/>(startup initialization)"]
+        K --> L["Publish inference jobs to RabbitMQ"]
+        L --> M{"Publisher confirmation?"}
+        M -->|Success| N["Mark task submitted"]
+        M -->|Failure| O["Log publication failure"]
+    end
+
+    subgraph R["inference_results.go"]
+        P["initializeInferenceResultConsumer<br/>(startup initialization)"] --> Q["runInferenceResultConsumer"]
+        Q --> R1["validateInferenceResult"]
+        R1 --> R2{"Valid result?"}
+        R2 -->|No| R3["Reject / Nack message"]
+        R2 -->|Yes| R4["persistInferenceResult"]
+        R4 --> R5{"Inference outcome"}
+        R5 -->|Completed| R6["Persist result and detections<br/>Complete task"]
+        R5 -->|Failed| R7["inferenceFailureReason<br/>Mark task failed"]
+        R6 --> R8["Acknowledge message"]
+        R7 --> R8
+    end
+
+    N --> X["Inference Engine processes job"]
+    X --> Y["Publishes result to RabbitMQ"]
+    Y --> Q
+```
+
+```flowchart TD
+  A[Client submits GET /api/detections with filters]
+
+  subgraph Server
+      B[Parse URL and build DetectionQuery]
+  end
+
+  subgraph Database
+      G[ListDetections]
+      H[Return matching DetectionRecords]
+      G --> H
+  end
+
+  subgraph DetectionsResponse
+    C[Build detectionsResponse]
+    D[Detection records]
+    E[Unique image references]
+  end
+
+  F[Return JSON response]
+
+  A --> B
+  B --> G
+  H --> C
+  C --> F
+```
+
+### Production Files
+
+| File | Responsibility |
+|---|---|
+| `server.go` | Server construction and lifecycle, HTTP server startup, route registration, health endpoint, heartbeat endpoint, and camera status endpoint. |
+| `middleware.go` | HTTP request logging middleware. Records request method, path, response status code, and duration. Applied globally to the router. |
+| `cameras.go` | Camera listing endpoint and camera response representation. |
+| `frames.go` | Frame upload endpoint, multipart request parsing, metadata validation, and image validation. |
+| `images.go` | Image response representation, image metadata retrieval, image query parsing, and individual image retrieval. |
+| `detections.go` | Detection query parsing, detection response construction, and historical detection retrieval. Includes associated image references in the response. |
+| `inference_scheduler.go` | Determines when inference is due, checks image eligibility and age, builds immutable task configuration snapshots, and schedules inference tasks for cameras. |
+| `inference_dispatch.go` | Initializes the inference job publisher and dispatches pending inference tasks to RabbitMQ. |
+| `inference_results.go` | Initializes and runs the inference result consumer, validates incoming results, persists successful results, and handles failed inference tasks. |
+| `retention.go` | Identifies expired images, deletes their stored files, updates database availability, and runs the periodic image retention scheduler. |
+
+### Test Files
+
+| File | Coverage |
+|---|---|
+| `server_test.go` | Health, camera listing, heartbeat, and camera status handlers/routes. |
+| `middleware_test.go` | HTTP request logging middleware. |
+| `frames_test.go` | Frame upload handler, multipart parsing, metadata validation, and image validation. |
+| `images_test.go` | Image response construction and image query parsing. |
+| `detections_test.go` | Detection response construction and detection query parsing. |
+| `historical_retrieval_integration_test.go` | Integration tests for image and detection retrieval endpoints. |
+| `inference_scheduler_test.go` | Inference scheduling interval and maximum image age logic. |
+| `retention_test.go` | Image retention execution. |
+
 # Storage
 s3.go
 s3_test.go
