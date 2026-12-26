@@ -6,7 +6,7 @@ The milestones follow the initial software architecture and focus on delivering 
 
 ## Milestone 1 – Project Foundation
 
-**Status:** Complete  
+**Status:** Complete
 **Completed:** November 17, 2026
 
 **Objective:** Establish the development foundation for the Go-based VISP platform.
