@@ -558,19 +558,81 @@ Deliverables:
 
 ## Milestone 9 – Integration and Initial Deployment
 
-**Objective:** Validate the complete platform and prepare the initial deployment.
+**Objective:** Validate the complete VISP platform against the initial-release requirements and prepare the initial deployment.
 
-Deliverables:
+### 9A – Deployment Configuration
 
-- [ ] Integrate all platform components.
 - [ ] Implement the Compose-compatible deployment configuration.
-- [ ] Verify communication between independent components.
-- [ ] Test the complete camera-to-inference-to-result workflow.
-- [ ] Test component restart and failure scenarios.
-- [ ] Verify database integrity and image storage behaviour.
-- [ ] Document installation, configuration, and operation.
+- [ ] Configure the independent platform components and supporting services.
+- [ ] Configure environment variables and service connectivity.
+- [ ] Configure persistent storage for PostgreSQL, RabbitMQ, and SeaweedFS.
+- [ ] Verify the deployment on a Linux environment.
+- [ ] Verify that each platform component runs as a separate process with independent lifecycle management.
 
-**Outcome:** A functional initial VISP deployment capable of acquiring images from network cameras, processing them through a computer vision model, and retrieving historical results.
+### 9B – Component Integration
+
+- [ ] Integrate Camera Acquisition, VISP Server, Inference Engine, RabbitMQ, PostgreSQL, and SeaweedFS.
+- [ ] Verify communication between independent components through their defined interfaces.
+- [ ] Verify component startup and shutdown.
+- [ ] Verify that the VISP Server and Inference Engine operate independently.
+- [ ] Verify that the deployed configuration preserves the established component boundaries.
+
+### 9C – End-to-End Workflow Verification
+
+- [ ] Verify camera configuration retrieval and RTSP connectivity.
+- [ ] Verify image acquisition and frame submission.
+- [ ] Verify image storage and metadata persistence.
+- [ ] Verify inference scheduling and task creation.
+- [ ] Verify inference job dispatch through RabbitMQ.
+- [ ] Verify image retrieval by the Inference Engine.
+- [ ] Verify inference execution and result publication.
+- [ ] Verify result persistence and task lifecycle updates.
+- [ ] Verify historical result, detection, and image retrieval through the VISP Server API.
+- [ ] Verify the complete camera-to-inference-to-result workflow using the deployment configuration.
+
+### 9D – Failure and Restart Verification
+
+- [ ] Test component restart scenarios.
+- [ ] Test behaviour when individual components or supporting services become unavailable.
+- [ ] Verify component health reporting and operational status.
+- [ ] Verify expected RabbitMQ message delivery and acknowledgement behaviour following interruptions.
+- [ ] Verify inference task and result consistency following failures.
+- [ ] Verify database and image storage persistence across component and service restarts.
+- [ ] Verify expected behaviour when an acquired image is no longer available in File Storage.
+
+### 9E – Initial Release Requirements Verification
+
+- [ ] Verify camera registration and management through the VISP Server API.
+- [ ] Verify camera connectivity and acquisition status reporting.
+- [ ] Verify automatic RTSP reconnection and recovery.
+- [ ] Verify configurable per-camera image acquisition intervals and H.265/HEVC stream support.
+- [ ] Verify subscription and CameraSubscription management.
+- [ ] Verify subscription-driven inference scheduling and image eligibility.
+- [ ] Verify inference processing and result handling.
+- [ ] Verify historical inference, detection, and associated image retrieval.
+- [ ] Verify referential integrity and historical configuration preservation.
+- [ ] Verify image and metadata retention behaviour.
+- [ ] Verify the remaining initial-release non-functional requirements.
+
+### 9F – Installation and Operational Documentation
+
+- [ ] Document installation and deployment prerequisites.
+- [ ] Document deployment configuration and environment variables.
+- [ ] Document startup and shutdown procedures.
+- [ ] Document the operation of individual platform components.
+- [ ] Document platform interfaces and service dependencies.
+- [ ] Document the initial deployment configuration.
+- [ ] Record integration and initial-release verification results.
+
+**Completion Criteria:**
+- [ ] All platform components are integrated and operate using the deployment configuration.
+- [ ] The complete camera-to-inference-to-result workflow has been successfully verified.
+- [ ] Component restart and failure scenarios have been tested.
+- [ ] Initial-release functional and non-functional requirements have been verified.
+- [ ] Outstanding initial-release requirements have been implemented and verified.
+- [ ] Installation, configuration, and operational documentation is complete.
+
+**Outcome:** A functional initial VISP deployment capable of acquiring images from network cameras, processing them through a computer vision model, and retrieving historical inference results and associated images through the VISP Server API.
 
 ---
 

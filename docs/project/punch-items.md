@@ -183,11 +183,45 @@ Automatic reconnection and recovery remain outstanding and are required for the 
 
 **Revisit:** During completion of the initial release, before Milestone 4 can be considered fully complete.
 
+## Punch Item 7 – Test Suite Review and Standardization
 
-## Punch Item 7 - Testing Rework
+**Objective:** Review and improve the consistency, organization, and maintainability of the existing automated test suite.
 
-Need to go over all tests and sort them out
-Use the fixture as done in more recent db tests and have them all consistent
-Resolve gargantuous tests that are hard to follow and understand
-Reorganize the packages and what functions sit where then we can write the package reference document
-check image retention - does the image record reflect s3 availability correctly - the image record shows that the image is not available but a quick check with seaweed shows otherwise
+**Work:**
+- Review existing tests across the project.
+- Standardize test setup, fixtures, and cleanup conventions.
+- Refactor oversized tests that are difficult to follow and understand.
+- Improve test organization and readability.
+- Ensure consistent testing practices across packages.
+
+**Status:** Outstanding
+
+---
+
+## Punch Item 8 – Package Organization and Documentation
+
+**Objective:** Review package responsibilities and organization across the project and establish supporting package documentation.
+
+**Work:**
+- Review existing package boundaries and responsibilities.
+- Review the placement of functions and types within their respective packages.
+- Reorganize packages and move functions where justified.
+- Establish a package reference document describing package responsibilities and organization.
+
+**Status:** Outstanding
+
+---
+
+## Punch Item 9 – Image Retention and Availability Verification
+
+**Objective:** Verify consistency between image availability metadata in PostgreSQL and the actual availability of image objects in SeaweedFS.
+
+**Work:**
+- Investigate discrepancies between the `file_available` state of Image records and the actual availability of their corresponding objects in SeaweedFS.
+- Verify image retention and deletion behaviour.
+- Identify the cause of any inconsistencies between database metadata and object storage.
+- Correct any identified issues.
+- Add automated tests covering image availability and retention behaviour.
+
+**Status:** Outstanding
+
