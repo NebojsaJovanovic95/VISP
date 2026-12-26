@@ -126,6 +126,11 @@ flowchart TD
 
   subgraph Server
       B[Parse URL and build DetectionQuery]
+    subgraph DetectionsResponse
+      C[Build detectionsResponse]
+      D[Detection records]
+      E[Unique image references]
+      end
   end
 
   subgraph Database
@@ -134,11 +139,6 @@ flowchart TD
       G --> H
   end
 
-  subgraph DetectionsResponse
-    C[Build detectionsResponse]
-    D[Detection records]
-    E[Unique image references]
-  end
 
   F[Return JSON response]
 
