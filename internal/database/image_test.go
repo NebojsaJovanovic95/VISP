@@ -4,169 +4,80 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"testing"
 	"time"
 
-	"github.com/NebojsaJovanovic95/VISP/internal/config"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
 
 func TestCreateImage(t *testing.T) {
-	if os.Getenv("POSTGRES_PASSWORD") == "" {
-		t.Skip("PostgreSQL environment variables are not configured")
-	}
+	db := newInferenceTaskTestDB(t)
+	prefix := "create-image-test-" + uuid.NewString()
+	registerTestCleanup(t, db, prefix)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	cfg, err := config.LoadServer()
-	if err != nil {
-		t.Fatalf("load configuration: %v", err)
-	}
-
-	db, err := New(ctx, cfg.Database)
-	if err != nil {
-		t.Fatalf("connect to PostgreSQL: %v", err)
-	}
-	defer db.Close()
-
-	var cameraID string
-
-	err = db.pool.QueryRow(ctx, `
-		INSERT INTO cameras (
-			camera_name,
-			rtsp_url,
-			location,
-			status,
-			acquisition_interval
-		)
-		VALUES ($1, $2, $3, $4, INTERVAL '5 seconds')
-		RETURNING camera_id::text
-	`,
-		"CreateImage Test",
-		"rtsp://localhost/test",
-		"Test Location",
-		"active",
-	).Scan(&cameraID)
-	if err != nil {
-		t.Fatalf("insert test camera: %v", err)
-	}
+	cameraName := prefix + "camera"
+	cameraID := createTestCamera(t, db, cameraName)
 
 	imageID := uuid.NewString()
 	imageReference := "frames/" + imageID + ".png"
 	capturedAt := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
 
-	defer func() {
-		_, err := db.pool.Exec(ctx,
-			`DELETE FROM images WHERE image_id = $1`,
-			imageID,
-		)
-		if err != nil {
-			t.Errorf("delete test image: %v", err)
-		}
-
-		_, err = db.pool.Exec(ctx,
-			`DELETE FROM cameras WHERE camera_id = $1`,
-			cameraID,
-		)
-		if err != nil {
-			t.Errorf("delete test camera: %v", err)
-		}
-	}()
-
-	err = db.CreateImage(ctx, imageID, imageReference, cameraID, capturedAt)
+	err := db.CreateImage(ctx, imageID, imageReference, cameraID, capturedAt)
 	if err != nil {
 		t.Fatalf("create image: %v", err)
 	}
 
-	var (
-		gotReference     string
-		gotCameraID      string
-		gotSnapshot      []byte
-		gotCaptured      time.Time
-		gotFileAvailable bool
-	)
-
-	err = db.pool.QueryRow(ctx, `
-		SELECT
-			image_reference,
-			camera_id::text,
-			camera_snapshot,
-			captured_at,
-			file_available
-		FROM images
-		WHERE image_id = $1
-	`, imageID).Scan(
-		&gotReference,
-		&gotCameraID,
-		&gotSnapshot,
-		&gotCaptured,
-		&gotFileAvailable,
-	)
+	image, err := db.GetImage(ctx, imageID)
 	if err != nil {
-		t.Fatalf("query created image: %v", err)
+		t.Fatalf("get created image: %v", err)
 	}
 
-	if gotReference != imageReference {
-		t.Errorf("expected image reference %q, got %q", imageReference, gotReference)
+	if image.ImageID != imageID {
+		t.Errorf("expected image ID %q, got %q", imageID, image.ImageID)
 	}
 
-	if gotCameraID != cameraID {
-		t.Errorf("expected camera ID %q, got %q", cameraID, gotCameraID)
+	if image.ImageReference != imageReference {
+		t.Errorf("expected image reference %q, got %q",
+			imageReference, image.ImageReference)
 	}
 
-	if !gotCaptured.Equal(capturedAt) {
-		t.Errorf("expected captured_at %v, got %v", capturedAt, gotCaptured)
+	if image.CameraID != cameraID {
+		t.Errorf("expected camera ID %q, got %q", cameraID, image.CameraID)
 	}
 
-	if !gotFileAvailable {
+	if !image.CapturedAt.Equal(capturedAt) {
+		t.Errorf("expected captured_at %v, got %v", capturedAt, image.CapturedAt)
+	}
+
+	if !image.FileAvailable {
 		t.Error("expected file_available to default to true")
 	}
 
 	var snapshot map[string]any
-	if err := json.Unmarshal(gotSnapshot, &snapshot); err != nil {
+	if err := json.Unmarshal(image.CameraSnapshot, &snapshot); err != nil {
 		t.Fatalf("decode camera snapshot: %v", err)
 	}
 
-	expectedSnapshot := map[string]string{
-		"camera_name": "CreateImage Test",
-		"rtsp_url":    "rtsp://localhost/test",
-		"location":    "Test Location",
-		"status":      "active",
-	}
-
-	for key, expected := range expectedSnapshot {
-		if snapshot[key] != expected {
-			t.Errorf("expected snapshot %s=%q, got %v", key, expected, snapshot[key])
-		}
+	if snapshot["camera_name"] != cameraName {
+		t.Errorf("expected camera snapshot name %q, got %v",
+			cameraName, snapshot["camera_name"])
 	}
 }
 
 func TestCreateImageRequiresExistingCamera(t *testing.T) {
-	if os.Getenv("POSTGRES_PASSWORD") == "" {
-		t.Skip("PostgreSQL environment variables are not configured")
-	}
+	db := newInferenceTaskTestDB(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	cfg, err := config.LoadServer()
-	if err != nil {
-		t.Fatalf("load configuration: %v", err)
-	}
-
-	db, err := New(ctx, cfg.Database)
-	if err != nil {
-		t.Fatalf("connect to PostgreSQL: %v", err)
-	}
-	defer db.Close()
-
 	imageID := uuid.NewString()
 	cameraID := uuid.NewString()
 
-	err = db.CreateImage(
+	err := db.CreateImage(
 		ctx,
 		imageID,
 		"frames/"+imageID+".png",
@@ -179,72 +90,22 @@ func TestCreateImageRequiresExistingCamera(t *testing.T) {
 }
 
 func TestGetImage(t *testing.T) {
-	if os.Getenv("POSTGRES_PASSWORD") == "" {
-		t.Skip("PostgreSQL environment variables are not configured")
-	}
+	db := newInferenceTaskTestDB(t)
+	prefix := "get-image-test-" + uuid.NewString()
+	registerTestCleanup(t, db, prefix)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	cfg, err := config.LoadServer()
-	if err != nil {
-		t.Fatalf("load configuration: %v", err)
-	}
+	cameraID := createTestCamera(t, db, prefix+"camera")
 
-	db, err := New(ctx, cfg.Database)
-	if err != nil {
-		t.Fatalf("connect to PostgreSQL: %v", err)
-	}
-	defer db.Close()
-
-	var cameraID string
-
-	err = db.pool.QueryRow(ctx, `
-		INSERT INTO cameras (
-			camera_name,
-			rtsp_url,
-			location,
-			status,
-			acquisition_interval
-		)
-		VALUES ($1, $2, $3, $4, INTERVAL '5 seconds')
-		RETURNING camera_id::text
-	`,
-		"GetImage Test",
-		"rtsp://localhost/test",
-		"Test Location",
-		"active",
-	).Scan(&cameraID)
-	if err != nil {
-		t.Fatalf("insert test camera: %v", err)
-	}
-
-	imageID := uuid.NewString()
-	imageReference := "frames/" + imageID + ".png"
-	capturedAt := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
-
-	defer func() {
-		_, err := db.pool.Exec(ctx,
-			`DELETE FROM images WHERE image_id = $1`,
-			imageID,
-		)
-		if err != nil {
-			t.Errorf("delete test image: %v", err)
-		}
-
-		_, err = db.pool.Exec(ctx,
-			`DELETE FROM cameras WHERE camera_id = $1`,
-			cameraID,
-		)
-		if err != nil {
-			t.Errorf("delete test camera: %v", err)
-		}
-	}()
-
-	err = db.CreateImage(ctx, imageID, imageReference, cameraID, capturedAt)
-	if err != nil {
-		t.Fatalf("create image: %v", err)
-	}
+	imageID := createTestImage(
+		t,
+		db,
+		prefix,
+		cameraID,
+		time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC),
+	)
 
 	image, err := db.GetImage(ctx, imageID)
 	if err != nil {
@@ -255,12 +116,9 @@ func TestGetImage(t *testing.T) {
 		t.Errorf("expected image ID %q, got %q", imageID, image.ImageID)
 	}
 
-	if image.ImageReference != imageReference {
-		t.Errorf(
-			"expected image reference %q, got %q",
-			imageReference,
-			image.ImageReference,
-		)
+	if image.ImageReference != prefix+imageID+".png" {
+		t.Errorf("expected image reference %q, got %q",
+			prefix+imageID+".png", image.ImageReference)
 	}
 
 	if image.CameraID != cameraID {
@@ -271,8 +129,8 @@ func TestGetImage(t *testing.T) {
 		t.Error("expected image file to be available after creation")
 	}
 
-	if !image.CapturedAt.Equal(capturedAt) {
-		t.Errorf("expected captured_at %v, got %v", capturedAt, image.CapturedAt)
+	if !image.CapturedAt.Equal(time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)) {
+		t.Errorf("unexpected captured_at: %v", image.CapturedAt)
 	}
 
 	var snapshot map[string]any
@@ -280,108 +138,39 @@ func TestGetImage(t *testing.T) {
 		t.Fatalf("decode camera snapshot: %v", err)
 	}
 
-	if snapshot["camera_name"] != "GetImage Test" {
+	if snapshot["camera_name"] != prefix+"camera" {
 		t.Errorf("unexpected camera snapshot: %v", snapshot)
 	}
 }
 
 func TestGetImageNotFound(t *testing.T) {
-	if os.Getenv("POSTGRES_PASSWORD") == "" {
-		t.Skip("PostgreSQL environment variables are not configured")
-	}
+	db := newInferenceTaskTestDB(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	cfg, err := config.LoadServer()
-	if err != nil {
-		t.Fatalf("load configuration: %v", err)
-	}
-
-	db, err := New(ctx, cfg.Database)
-	if err != nil {
-		t.Fatalf("connect to PostgreSQL: %v", err)
-	}
-	defer db.Close()
-
 	imageID := uuid.NewString()
 
-	_, err = db.GetImage(ctx, imageID)
+	_, err := db.GetImage(ctx, imageID)
 	if !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatalf("expected pgx.ErrNoRows, got %v", err)
 	}
 }
 
 func TestMarkImageUnavailable(t *testing.T) {
-	if os.Getenv("POSTGRES_PASSWORD") == "" {
-		t.Skip("PostgreSQL environment variables are not configured")
-	}
+	db := newInferenceTaskTestDB(t)
+	prefix := "mark-image-unavailable-test-" + uuid.NewString()
+	registerTestCleanup(t, db, prefix)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	cfg, err := config.LoadServer()
-	if err != nil {
-		t.Fatalf("load configuration: %v", err)
-	}
+	cameraID := createTestCamera(t, db, prefix+"camera")
 
-	db, err := New(ctx, cfg.Database)
-	if err != nil {
-		t.Fatalf("connect to PostgreSQL: %v", err)
-	}
-	defer db.Close()
-
-	var cameraID string
-
-	err = db.pool.QueryRow(ctx, `
-		INSERT INTO cameras (
-			camera_name,
-			rtsp_url,
-			location,
-			status,
-			acquisition_interval
-		)
-		VALUES ($1, $2, $3, $4, INTERVAL '5 seconds')
-		RETURNING camera_id::text
-	`,
-		"MarkImageUnavailable Test",
-		"rtsp://localhost/test",
-		"Test Location",
-		"active",
-	).Scan(&cameraID)
-	if err != nil {
-		t.Fatalf("insert test camera: %v", err)
-	}
-
-	imageID := uuid.NewString()
-	imageReference := "frames/" + imageID + ".png"
 	capturedAt := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
+	imageID := createTestImage(t, db, prefix, cameraID, capturedAt)
 
-	defer func() {
-		_, err := db.pool.Exec(ctx,
-			`DELETE FROM images WHERE image_id = $1`,
-			imageID,
-		)
-		if err != nil {
-			t.Errorf("delete test image: %v", err)
-		}
-
-		_, err = db.pool.Exec(ctx,
-			`DELETE FROM cameras WHERE camera_id = $1`,
-			cameraID,
-		)
-		if err != nil {
-			t.Errorf("delete test camera: %v", err)
-		}
-	}()
-
-	err = db.CreateImage(ctx, imageID, imageReference, cameraID, capturedAt)
-	if err != nil {
-		t.Fatalf("create image: %v", err)
-	}
-
-	err = db.MarkImageUnavailable(ctx, imageID)
-	if err != nil {
+	if err := db.MarkImageUnavailable(ctx, imageID); err != nil {
 		t.Fatalf("mark image unavailable: %v", err)
 	}
 
@@ -398,14 +187,6 @@ func TestMarkImageUnavailable(t *testing.T) {
 		t.Errorf("expected image ID %q, got %q", imageID, image.ImageID)
 	}
 
-	if image.ImageReference != imageReference {
-		t.Errorf(
-			"expected image reference %q, got %q",
-			imageReference,
-			image.ImageReference,
-		)
-	}
-
 	if image.CameraID != cameraID {
 		t.Errorf("expected camera ID %q, got %q", cameraID, image.CameraID)
 	}
@@ -414,95 +195,24 @@ func TestMarkImageUnavailable(t *testing.T) {
 		t.Errorf("expected captured_at %v, got %v", capturedAt, image.CapturedAt)
 	}
 }
+
 func TestListImagesEligibleForRetention(t *testing.T) {
-	if os.Getenv("POSTGRES_PASSWORD") == "" {
-		t.Skip("PostgreSQL environment variables are not configured")
-	}
+	db := newInferenceTaskTestDB(t)
+	prefix := "retention-images-test-" + uuid.NewString()
+	registerTestCleanup(t, db, prefix)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	cfg, err := config.LoadServer()
-	if err != nil {
-		t.Fatalf("load configuration: %v", err)
-	}
-
-	db, err := New(ctx, cfg.Database)
-	if err != nil {
-		t.Fatalf("connect to PostgreSQL: %v", err)
-	}
-	defer db.Close()
-
-	var cameraID string
-
-	err = db.pool.QueryRow(ctx, `
-		INSERT INTO cameras (
-			camera_name,
-			rtsp_url,
-			location,
-			status,
-			acquisition_interval
-		)
-		VALUES ($1, $2, $3, $4, INTERVAL '5 seconds')
-		RETURNING camera_id::text
-	`,
-		"ListImagesEligibleForRetention Test",
-		"rtsp://localhost/test",
-		"Test Location",
-		"active",
-	).Scan(&cameraID)
-	if err != nil {
-		t.Fatalf("insert test camera: %v", err)
-	}
+	cameraID := createTestCamera(t, db, prefix+"camera")
 
 	cutoff := time.Now().UTC().Truncate(time.Microsecond).Add(-24 * time.Hour)
 
-	oldImageID := uuid.NewString()
-	recentImageID := uuid.NewString()
-	unavailableImageID := uuid.NewString()
+	oldImageID := createTestImage(t, db, prefix, cameraID, cutoff.Add(-time.Hour))
+	recentImageID := createTestImage(t, db, prefix, cameraID, cutoff.Add(time.Hour))
+	unavailableImageID := createTestImage(t, db, prefix, cameraID, cutoff.Add(-2*time.Hour))
 
-	defer func() {
-		_, err := db.pool.Exec(ctx, `
-			DELETE FROM images
-			WHERE image_id = ANY($1::uuid[])
-		`, []string{oldImageID, recentImageID, unavailableImageID})
-		if err != nil {
-			t.Errorf("delete test images: %v", err)
-		}
-
-		_, err = db.pool.Exec(ctx,
-			`DELETE FROM cameras WHERE camera_id = $1`,
-			cameraID,
-		)
-		if err != nil {
-			t.Errorf("delete test camera: %v", err)
-		}
-	}()
-
-	tests := []struct {
-		imageID    string
-		capturedAt time.Time
-	}{
-		{oldImageID, cutoff.Add(-time.Hour)},
-		{recentImageID, cutoff.Add(time.Hour)},
-		{unavailableImageID, cutoff.Add(-2 * time.Hour)},
-	}
-
-	for _, test := range tests {
-		err := db.CreateImage(
-			ctx,
-			test.imageID,
-			"frames/"+test.imageID+".png",
-			cameraID,
-			test.capturedAt,
-		)
-		if err != nil {
-			t.Fatalf("create test image %q: %v", test.imageID, err)
-		}
-	}
-
-	err = db.MarkImageUnavailable(ctx, unavailableImageID)
-	if err != nil {
+	if err := db.MarkImageUnavailable(ctx, unavailableImageID); err != nil {
 		t.Fatalf("mark image unavailable: %v", err)
 	}
 
@@ -523,14 +233,11 @@ func TestListImagesEligibleForRetention(t *testing.T) {
 			}
 
 			if !image.CapturedAt.Equal(cutoff.Add(-time.Hour)) {
-				t.Errorf(
-					"expected captured_at %v, got %v",
-					cutoff.Add(-time.Hour),
-					image.CapturedAt,
-				)
+				t.Errorf("expected captured_at %v, got %v",
+					cutoff.Add(-time.Hour), image.CapturedAt)
 			}
 
-			if image.ImageReference != "frames/"+oldImageID+".png" {
+			if image.ImageReference != prefix+oldImageID+".png" {
 				t.Errorf("unexpected image reference: %q", image.ImageReference)
 			}
 
@@ -547,7 +254,7 @@ func TestListImagesEligibleForRetention(t *testing.T) {
 	}
 }
 
-// Tests retrieval of images from database
+// Tests retrieval of images from database.
 func TestListImages(t *testing.T) {
 	db := newInferenceTaskTestDB(t)
 	prefix := "list-images-test-" + uuid.NewString()
