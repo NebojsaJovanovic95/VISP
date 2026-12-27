@@ -2,63 +2,40 @@ package database
 
 import (
 	"context"
-	"os"
 	"testing"
 	"time"
 
-	"github.com/NebojsaJovanovic95/VISP/internal/config"
+	"github.com/google/uuid"
 )
 
 func TestListCameras(t *testing.T) {
-	if os.Getenv("POSTGRES_PASSWORD") == "" {
-		t.Skip("PostgreSQL environment variables are not configured")
-	}
+	db := newInferenceTaskTestDB(t)
+	prefix := "list-cameras-test-" + uuid.NewString()
+	registerTestCleanup(t, db, prefix)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	cfg, err := config.LoadServer()
-	if err != nil {
-		t.Fatalf("load configuration: %v", err)
-	}
+	cameraName := prefix + "-camera"
+	cameraID := createTestCamera(t, db, cameraName)
 
-	db, err := New(ctx, cfg.Database)
-	if err != nil {
-		t.Fatalf("connect to PostgreSQL: %v", err)
-	}
-	defer db.Close()
-
-	var cameraID string
-
-	err = db.pool.QueryRow(ctx, `
-		INSERT INTO cameras (
-			camera_name,
-			rtsp_url,
-			location,
-			status,
-			acquisition_interval
-		)
-		VALUES ($1, $2, $3, $4, INTERVAL '7 seconds')
-		RETURNING camera_id::text
+	_, err := db.pool.Exec(ctx, `
+		UPDATE cameras
+		SET
+			rtsp_url = $1,
+			location = $2,
+			status = $3,
+			acquisition_interval = INTERVAL '7 seconds'
+		WHERE camera_id = $4
 	`,
-		"ListCameras Test",
 		"rtsp://localhost/test",
 		"Test Location",
 		"active",
-	).Scan(&cameraID)
+		cameraID,
+	)
 	if err != nil {
-		t.Fatalf("insert test camera: %v", err)
+		t.Fatalf("update test camera: %v", err)
 	}
-
-	defer func() {
-		_, err := db.pool.Exec(ctx,
-			`DELETE FROM cameras WHERE camera_id = $1`,
-			cameraID,
-		)
-		if err != nil {
-			t.Errorf("delete test camera: %v", err)
-		}
-	}()
 
 	cameras, err := db.ListCameras(ctx)
 	if err != nil {
@@ -78,9 +55,8 @@ func TestListCameras(t *testing.T) {
 		t.Fatal("expected test camera in camera list")
 	}
 
-	if found.CameraName != "ListCameras Test" {
-		t.Errorf("expected camera name %q, got %q",
-			"ListCameras Test", found.CameraName)
+	if found.CameraName != cameraName {
+		t.Errorf("expected camera name %q, got %q", cameraName, found.CameraName)
 	}
 
 	if found.RTSPURL != "rtsp://localhost/test" {
@@ -102,44 +78,14 @@ func TestListCameras(t *testing.T) {
 }
 
 func TestCameraExists(t *testing.T) {
-	if os.Getenv("POSTGRES_PASSWORD") == "" {
-		t.Skip("PostgreSQL environment variables are not configured")
-	}
+	db := newInferenceTaskTestDB(t)
+	prefix := "camera-exists-test-" + uuid.NewString()
+	registerTestCleanup(t, db, prefix)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	cfg, err := config.LoadServer()
-	if err != nil {
-		t.Fatalf("load configuration: %v", err)
-	}
-
-	db, err := New(ctx, cfg.Database)
-	if err != nil {
-		t.Fatalf("connect to PostgreSQL: %v", err)
-	}
-	defer db.Close()
-
-	var cameraID string
-	err = db.pool.QueryRow(ctx, `
-		INSERT INTO cameras (
-			camera_name,
-			rtsp_url,
-			status,
-			acquisition_interval
-		)
-		VALUES ($1, $2, $3, INTERVAL '5 seconds')
-		RETURNING camera_id::text
-	`, "CameraExists Test", "rtsp://localhost/test", "active").Scan(&cameraID)
-	if err != nil {
-		t.Fatalf("insert test camera: %v", err)
-	}
-
-	defer func() {
-		if _, err := db.pool.Exec(ctx, `DELETE FROM cameras WHERE camera_id = $1`, cameraID); err != nil {
-			t.Errorf("delete test camera: %v", err)
-		}
-	}()
+	cameraID := createTestCamera(t, db, prefix+"-camera")
 
 	exists, err := db.CameraExists(ctx, cameraID)
 	if err != nil {
@@ -149,7 +95,7 @@ func TestCameraExists(t *testing.T) {
 		t.Error("expected camera to exist")
 	}
 
-	exists, err = db.CameraExists(ctx, "00000000-0000-0000-0000-000000000001")
+	exists, err = db.CameraExists(ctx, uuid.NewString())
 	if err != nil {
 		t.Fatalf("check nonexistent camera: %v", err)
 	}
