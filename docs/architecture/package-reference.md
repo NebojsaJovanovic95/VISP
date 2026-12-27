@@ -24,19 +24,55 @@ test_jobs.py
 test_messaging_integration.py
 test_results_integration.py
 test_results.py
-# Acquisition Package
-├── internal
-│   ├── acquisition
-│   │   ├── acquisition.go
-│   │   ├── acquisition_test.go
-│   │   ├── camera.go
-│   │   ├── camera_test.go
-│   │   ├── client.go
-│   │   ├── client_test.go
-│   │   ├── h265_decoder.go
-│   │   ├── h265_decoder_test.go
-│   │   ├── stream.go
-│   │   ├── stream_test.go
+## Acquisition Package
+### Production Files (`internal/acquisition`)
+
+Responsible for retrieving camera configurations from the VISP Server,
+connecting to configured RTSP streams, acquiring video frames, and
+submitting frames and camera status updates to the Server.
+
+| File | Responsibility |
+|---|---|
+| `acquisition.go` | Component startup and acquisition orchestration |
+| `camera.go` | RTSP camera connection and stream reception |
+| `client.go` | HTTP communication with the VISP Server |
+| `stream.go` | RTP packet processing and H.265 stream assembly |
+| `h265_decoder.go` | H.265 decoding through FFmpeg and RGBA conversion |
+
+```mermaid
+flowchart TD
+    A[Start Acquisition] --> B[Load Configuration]
+    B --> C[Fetch Camera Configurations from Server]
+
+    C --> D[Start Heartbeat]
+    C --> E[Start Frame Submission Worker]
+    C --> F[Connect to Active Cameras]
+
+    subgraph Camera
+        F --> G[Connect to RTSP Stream]
+        G --> H[Receive RTP Packets]
+        H --> I[Assemble H.265 Access Units]
+        I --> J[Decode Frames to RGBA]
+        J --> K{Acquisition Interval Elapsed?}
+        K -- Yes --> L[Submit Frame to Queue]
+        K -- No --> H
+        L --> H
+    end
+
+    E --> M[Submit Frames to Server]
+    L --> E
+
+    D --> N[Send Heartbeat to Server]
+    G --> O[Report Camera Status to Server]
+
+    M --> P[Server Stores Image]
+    N --> Q[Server Tracks Acquisition Health]
+    O --> Q
+
+    P --> R[Shutdown]
+    Q --> R
+```
+
 # Config
 │   ├── config
 │   │   ├── config.go
@@ -52,11 +88,7 @@ test_results.py
 │   │   ├── inference_task_test.go
 │   │   ├── integration_test_helpers_test.go
 │   │   └── latest_image_test.go
-## Database Migrations
-├── migrations
-│   ├── 20261125100900_initial_schema.sql
-│   └── 20261201152500_inference_task_timestamps.sql
-# Messaging
+## Messaging
 inference_job.go
 inference_job_publisher.go
 inference_job_publisher_test.go
