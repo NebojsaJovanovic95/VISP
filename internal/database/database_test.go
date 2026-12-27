@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/NebojsaJovanovic95/VISP/internal/config"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -32,42 +33,22 @@ func TestNew(t *testing.T) {
 }
 
 func TestImageRequiresExistingCamera(t *testing.T) {
-	if os.Getenv("POSTGRES_PASSWORD") == "" {
-		t.Skip("PostgreSQL environment variables are not configured")
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	cfg, err := config.LoadServer()
-	if err != nil {
-		t.Fatalf("load configuration: %v", err)
-	}
-
-	db, err := New(ctx, cfg.Database)
-	if err != nil {
-		t.Fatalf("connect to PostgreSQL: %v", err)
-	}
-	defer db.Close()
+	db := newInferenceTaskTestDB(t)
 
 	withTransaction(t, db, func(ctx context.Context, tx pgx.Tx) {
 		_, err := tx.Exec(ctx, `
-            INSERT INTO images (
-                image_reference,
-                camera_id,
-                camera_snapshot,
-                captured_at
-            )
-            VALUES ($1, $2, $3, NOW())
-        `,
+			INSERT INTO images (
+				image_reference,
+				camera_id,
+				camera_snapshot,
+				captured_at
+			)
+			VALUES ($1, $2, $3, NOW())
+		`,
 			"test-image",
-			"00000000-0000-0000-0000-000000000001",
+			uuid.NewString(),
 			"{}",
 		)
-
-		if err == nil {
-			t.Fatal("expected foreign key violation, got nil")
-		}
 
 		var pgErr *pgconn.PgError
 		if !errors.As(err, &pgErr) {
@@ -81,38 +62,18 @@ func TestImageRequiresExistingCamera(t *testing.T) {
 }
 
 func TestCameraAcquisitionIntervalMustBePositive(t *testing.T) {
-	if os.Getenv("POSTGRES_PASSWORD") == "" {
-		t.Skip("PostgreSQL environment variables are not configured")
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	cfg, err := config.LoadServer()
-	if err != nil {
-		t.Fatalf("load configuration: %v", err)
-	}
-
-	db, err := New(ctx, cfg.Database)
-	if err != nil {
-		t.Fatalf("connect to PostgreSQL: %v", err)
-	}
-	defer db.Close()
+	db := newInferenceTaskTestDB(t)
 
 	withTransaction(t, db, func(ctx context.Context, tx pgx.Tx) {
 		_, err := tx.Exec(ctx, `
-            INSERT INTO cameras (
-                camera_name,
-                rtsp_url,
-                status,
-                acquisition_interval
-            )
-            VALUES ($1, $2, $3, INTERVAL '0 seconds')
-        `, "Test Camera", "rtsp://localhost/test", "active")
-
-		if err == nil {
-			t.Fatal("expected check constraint violation, got nil")
-		}
+			INSERT INTO cameras (
+				camera_name,
+				rtsp_url,
+				status,
+				acquisition_interval
+			)
+			VALUES ($1, $2, $3, INTERVAL '0 seconds')
+		`, "Test Camera", "rtsp://localhost/test", "active")
 
 		var pgErr *pgconn.PgError
 		if !errors.As(err, &pgErr) {
@@ -120,182 +81,109 @@ func TestCameraAcquisitionIntervalMustBePositive(t *testing.T) {
 		}
 
 		if pgErr.Code != "23514" {
-			t.Errorf("expected check violation (23514), got %s", pgErr.Code)
-		}
-	})
-}
-
-func TestDetectionConfidenceMustBeValid(t *testing.T) {
-	if os.Getenv("POSTGRES_PASSWORD") == "" {
-		t.Skip("PostgreSQL environment variables are not configured")
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	cfg, err := config.LoadServer()
-	if err != nil {
-		t.Fatalf("load configuration: %v", err)
-	}
-
-	db, err := New(ctx, cfg.Database)
-	if err != nil {
-		t.Fatalf("connect to PostgreSQL: %v", err)
-	}
-	defer db.Close()
-
-	withTransaction(t, db, func(ctx context.Context, tx pgx.Tx) {
-		resultID := createTestInferenceResult(t, ctx, tx)
-
-		_, err := tx.Exec(ctx, `
-            INSERT INTO detections (
-                result_id, class_id, class_name, confidence,
-                x_min, y_min, width, height
-            )
-            VALUES ($1, 0, 'person', 1.5, 0.1, 0.1, 0.2, 0.2)
-        `, resultID)
-
-		if err == nil {
-			t.Fatal("expected check constraint violation, got nil")
-		}
-
-		var pgErr *pgconn.PgError
-		if !errors.As(err, &pgErr) {
-			t.Fatalf("expected PostgreSQL error, got: %v", err)
-		}
-
-		if pgErr.Code != "23514" {
-			t.Errorf("expected check violation (23514), got %s", pgErr.Code)
+			t.Errorf("expected check constraint violation (23514), got %s", pgErr.Code)
 		}
 	})
 }
 
 func TestCameraSubscriptionMustBeUnique(t *testing.T) {
-	if os.Getenv("POSTGRES_PASSWORD") == "" {
-		t.Skip("PostgreSQL environment variables are not configured")
-	}
+	db := newInferenceTaskTestDB(t)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
+	prefix := "test-" + uuid.NewString()
+	registerTestCleanup(t, db, prefix)
 
-	cfg, err := config.LoadServer()
-	if err != nil {
-		t.Fatalf("load configuration: %v", err)
-	}
-
-	db, err := New(ctx, cfg.Database)
-	if err != nil {
-		t.Fatalf("connect to PostgreSQL: %v", err)
-	}
-	defer db.Close()
+	cameraID := createTestCamera(t, db, prefix+"camera")
+	modelID := createTestModel(t, db, prefix+"model", "active")
+	subscriptionID := createTestSubscription(
+		t, db, prefix+"subscription", modelID, "active", "30",
+	)
+	createTestCameraSubscription(t, db, cameraID, subscriptionID, "active")
 
 	withTransaction(t, db, func(ctx context.Context, tx pgx.Tx) {
-		cameraID := "00000000-0000-0000-0000-000000000001"
-		modelID := "00000000-0000-0000-0000-000000000002"
-		subscriptionID := "00000000-0000-0000-0000-000000000003"
-
 		_, err := tx.Exec(ctx, `
-            INSERT INTO cameras (
-                camera_id, camera_name, rtsp_url, status, acquisition_interval
-            )
-            VALUES ($1, $2, $3, $4, INTERVAL '5 seconds')
-        `, cameraID, "Test Camera", "rtsp://localhost/test", "active")
-		if err != nil {
-			t.Fatalf("insert test camera: %v", err)
-		}
-
-		_, err = tx.Exec(ctx, `
-            INSERT INTO models (
-                model_id, model_name, model_reference, model_type, version, status
-            )
-            VALUES ($1, $2, $3, $4, $5, $6)
-        `, modelID, "Test Model", "test-model", "object-detection", "1.0", "active")
-		if err != nil {
-			t.Fatalf("insert test model: %v", err)
-		}
-
-		_, err = tx.Exec(ctx, `
-            INSERT INTO subscriptions (
-                subscription_id, subscription_name, model_id,
-                inference_schedule, saving_policy, status
-            )
-            VALUES ($1, $2, $3, $4, $5, $6)
-        `, subscriptionID, "Test Subscription", modelID, `{}`, `{}`, "active")
-		if err != nil {
-			t.Fatalf("insert test subscription: %v", err)
-		}
-
-		for i := range 2 {
-			_, err = tx.Exec(ctx, `
-                INSERT INTO camera_subscriptions (
-                    camera_id, subscription_id, status
-                )
-                VALUES ($1, $2, $3)
-            `, cameraID, subscriptionID, "active")
-
-			if i == 0 && err != nil {
-				t.Fatalf("insert first camera subscription: %v", err)
-			}
-
-			if i == 1 {
-				if err == nil {
-					t.Fatal("expected unique constraint violation, got nil")
-				}
-
-				var pgErr *pgconn.PgError
-				if !errors.As(err, &pgErr) {
-					t.Fatalf("expected PostgreSQL error, got: %v", err)
-				}
-
-				if pgErr.Code != "23505" {
-					t.Errorf("expected unique violation (23505), got %s", pgErr.Code)
-				}
-			}
-		}
-	})
-}
-
-func TestDetectionBoundingBoxMustBeWithinImage(t *testing.T) {
-	if os.Getenv("POSTGRES_PASSWORD") == "" {
-		t.Skip("PostgreSQL environment variables are not configured")
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	cfg, err := config.LoadServer()
-	if err != nil {
-		t.Fatalf("load configuration: %v", err)
-	}
-
-	db, err := New(ctx, cfg.Database)
-	if err != nil {
-		t.Fatalf("connect to PostgreSQL: %v", err)
-	}
-	defer db.Close()
-
-	withTransaction(t, db, func(ctx context.Context, tx pgx.Tx) {
-		resultID := createTestInferenceResult(t, ctx, tx)
-
-		_, err := tx.Exec(ctx, `
-            INSERT INTO detections (
-                result_id, class_id, class_name, confidence,
-                x_min, y_min, width, height
-            )
-            VALUES ($1, 0, 'person', 0.95, 0.8, 0.1, 0.3, 0.2)
-        `, resultID)
-
-		if err == nil {
-			t.Fatal("expected check constraint violation, got nil")
-		}
+			INSERT INTO camera_subscriptions (
+				camera_id,
+				subscription_id,
+				status
+			)
+			VALUES ($1, $2, $3)
+		`, cameraID, subscriptionID, "active")
 
 		var pgErr *pgconn.PgError
 		if !errors.As(err, &pgErr) {
 			t.Fatalf("expected PostgreSQL error, got: %v", err)
 		}
 
+		if pgErr.Code != "23505" {
+			t.Errorf("expected unique constraint violation (23505), got %s", pgErr.Code)
+		}
+	})
+}
+
+func TestDetectionConfidenceMustBeValid(t *testing.T) {
+	db := newInferenceTaskTestDB(t)
+
+	prefix := "test-" + uuid.NewString()
+	registerTestCleanup(t, db, prefix)
+
+	fixture := createInferenceResultTestFixture(t, db, prefix, nil)
+
+	withTransaction(t, db, func(ctx context.Context, tx pgx.Tx) {
+		_, err := tx.Exec(ctx, `
+			INSERT INTO detections (
+				result_id,
+				class_id,
+				class_name,
+				confidence,
+				x_min,
+				y_min,
+				width,
+				height
+			)
+			VALUES ($1, 0, 'helmet', 1.5, 0.1, 0.1, 0.2, 0.2)
+		`, fixture.ResultID)
+
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) {
+			t.Fatalf("expected PostgreSQL error, got %v", err)
+		}
+
 		if pgErr.Code != "23514" {
-			t.Errorf("expected check violation (23514), got %s", pgErr.Code)
+			t.Errorf("expected check constraint violation (23514), got %s", pgErr.Code)
+		}
+	})
+}
+
+func TestDetectionBoundingBoxMustBeWithinImage(t *testing.T) {
+	db := newInferenceTaskTestDB(t)
+
+	prefix := "test-" + uuid.NewString()
+	registerTestCleanup(t, db, prefix)
+
+	fixture := createInferenceResultTestFixture(t, db, prefix, nil)
+
+	withTransaction(t, db, func(ctx context.Context, tx pgx.Tx) {
+		_, err := tx.Exec(ctx, `
+			INSERT INTO detections (
+				result_id,
+				class_id,
+				class_name,
+				confidence,
+				x_min,
+				y_min,
+				width,
+				height
+			)
+			VALUES ($1, 0, 'helmet', 0.9, 0.8, 0.1, 0.3, 0.2)
+		`, fixture.ResultID)
+
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) {
+			t.Fatalf("expected PostgreSQL error, got %v", err)
+		}
+
+		if pgErr.Code != "23514" {
+			t.Errorf("expected check constraint violation (23514), got %s", pgErr.Code)
 		}
 	})
 }
@@ -317,83 +205,4 @@ func withTransaction(t *testing.T, db *Database, test func(context.Context, pgx.
 	}()
 
 	test(ctx, tx)
-}
-
-func createTestInferenceResult(t *testing.T, ctx context.Context, tx pgx.Tx) string {
-	t.Helper()
-
-	var cameraID, modelID, subscriptionID string
-	var cameraSubscriptionID, imageID, taskID, resultID string
-
-	err := tx.QueryRow(ctx, `
-        INSERT INTO cameras (camera_name, rtsp_url, status, acquisition_interval)
-        VALUES ('Test Camera', 'rtsp://localhost/test', 'active', INTERVAL '5 seconds')
-        RETURNING camera_id
-    `).Scan(&cameraID)
-	if err != nil {
-		t.Fatalf("insert camera: %v", err)
-	}
-
-	err = tx.QueryRow(ctx, `
-        INSERT INTO models (model_name, model_reference, model_type, version, status)
-        VALUES ('Test Model', 'test-model', 'object-detection', '1.0', 'active')
-        RETURNING model_id
-    `).Scan(&modelID)
-	if err != nil {
-		t.Fatalf("insert model: %v", err)
-	}
-
-	err = tx.QueryRow(ctx, `
-        INSERT INTO subscriptions (
-            subscription_name, model_id, inference_schedule, saving_policy, status
-        )
-        VALUES ('Test Subscription', $1, '{}', '{}', 'active')
-        RETURNING subscription_id
-    `, modelID).Scan(&subscriptionID)
-	if err != nil {
-		t.Fatalf("insert subscription: %v", err)
-	}
-
-	err = tx.QueryRow(ctx, `
-        INSERT INTO camera_subscriptions (camera_id, subscription_id, status)
-        VALUES ($1, $2, 'active')
-        RETURNING camera_subscription_id
-    `, cameraID, subscriptionID).Scan(&cameraSubscriptionID)
-	if err != nil {
-		t.Fatalf("insert camera subscription: %v", err)
-	}
-
-	err = tx.QueryRow(ctx, `
-        INSERT INTO images (image_reference, camera_id, camera_snapshot, captured_at)
-        VALUES ('test-image', $1, '{}', NOW())
-        RETURNING image_id
-    `, cameraID).Scan(&imageID)
-	if err != nil {
-		t.Fatalf("insert image: %v", err)
-	}
-
-	err = tx.QueryRow(ctx, `
-        INSERT INTO inference_tasks (
-            image_id, camera_subscription_id, model_id,
-            subscription_snapshot, model_snapshot, status
-        )
-        VALUES ($1, $2, $3, '{}', '{}', 'completed')
-        RETURNING task_id
-    `, imageID, cameraSubscriptionID, modelID).Scan(&taskID)
-	if err != nil {
-		t.Fatalf("insert inference task: %v", err)
-	}
-
-	err = tx.QueryRow(ctx, `
-        INSERT INTO inference_results (
-            task_id, status, completed_at, detection_count
-        )
-        VALUES ($1, 'completed', NOW(), 1)
-        RETURNING result_id
-    `, taskID).Scan(&resultID)
-	if err != nil {
-		t.Fatalf("insert inference result: %v", err)
-	}
-
-	return resultID
 }
