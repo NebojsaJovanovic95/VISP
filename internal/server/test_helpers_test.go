@@ -12,6 +12,7 @@ import (
 
 	"github.com/NebojsaJovanovic95/VISP/internal/config"
 	"github.com/NebojsaJovanovic95/VISP/internal/database"
+	"github.com/NebojsaJovanovic95/VISP/internal/storage"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -71,6 +72,39 @@ func newIntegrationDependencies(t *testing.T) (*Server, *pgxpool.Pool) {
 	})
 
 	return &Server{db: db}, pool
+}
+
+func newTestObjectStorage(
+	t *testing.T,
+	handler http.Handler,
+) *storage.Storage {
+	t.Helper()
+
+	s3Server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodHead {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+
+		handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(s3Server.Close)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	objectStorage, err := storage.New(ctx, config.ObjectStorageConfig{
+		Endpoint:  s3Server.URL,
+		Region:    "us-east-1",
+		Bucket:    "visp",
+		AccessKey: "test-access-key",
+		SecretKey: "test-secret-key",
+	})
+	if err != nil {
+		t.Fatalf("create test object storage: %v", err)
+	}
+
+	return objectStorage
 }
 
 func testPostgresURL(
