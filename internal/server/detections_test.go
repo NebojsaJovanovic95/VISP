@@ -1,6 +1,7 @@
 package server
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"testing"
@@ -103,8 +104,15 @@ func TestParseDetectionQuery(t *testing.T) {
 			},
 		},
 		{
-			name:   "all filters",
-			target: "/api/detections?camera_id=camera-1&class_name=person&model_id=model-1&subscription_id=subscription-1&from=2026-12-01T10:00:00Z&to=2026-12-24T15:00:00Z&class_id=2&min_confidence=0.75",
+			name: "all filters",
+			target: "/api/detections?camera_id=camera-1" +
+				"&class_name=person" +
+				"&model_id=model-1" +
+				"&subscription_id=subscription-1" +
+				"&from=2026-12-01T10:00:00Z" +
+				"&to=2026-12-24T15:00:00Z" +
+				"&class_id=2" +
+				"&min_confidence=0.75",
 			want: database.DetectionQuery{
 				CameraID:       "camera-1",
 				ClassName:      "person",
@@ -145,9 +153,9 @@ func TestParseDetectionQuery(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := httptest.NewRequest("GET", tt.target, nil)
+			req := httptest.NewRequest(http.MethodGet, tt.target, nil)
 
-			got, err := parseDetectionQuery(r)
+			got, err := parseDetectionQuery(req)
 
 			if (err != nil) != tt.wantErr {
 				t.Fatalf(
