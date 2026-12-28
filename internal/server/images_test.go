@@ -1,6 +1,7 @@
 package server
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"testing"
@@ -33,7 +34,7 @@ func TestBuildImageResponse(t *testing.T) {
 	}
 
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("buildImageResponse() = %+v, want %+v", got, want)
+		t.Errorf("expected %+v, got %+v", want, got)
 	}
 }
 
@@ -54,28 +55,28 @@ func TestParseImageQuery(t *testing.T) {
 			want:   database.ImageQuery{},
 		},
 		{
-			name:   "camera ID",
-			target: "/api/images?camera_id=camera-id",
+			name:   "camera id",
+			target: "/api/images?camera_id=camera-1",
 			want: database.ImageQuery{
-				CameraID: "camera-id",
+				CameraID: "camera-1",
 			},
 		},
 		{
-			name:   "image IDs",
+			name:   "image ids",
 			target: "/api/images?image_ids=image-1,image-2",
 			want: database.ImageQuery{
 				ImageIDs: []string{"image-1", "image-2"},
 			},
 		},
 		{
-			name:   "repeated image IDs with whitespace",
-			target: "/api/images?image_ids=%20image-1%20,,image-2&image_ids=image-3",
+			name:   "repeated image ids with whitespace and empty entries",
+			target: "/api/images?image_ids=image-1,%20image-2,&image_ids=image-3",
 			want: database.ImageQuery{
 				ImageIDs: []string{"image-1", "image-2", "image-3"},
 			},
 		},
 		{
-			name:   "timestamps",
+			name:   "from and to",
 			target: "/api/images?from=2026-12-01T10:00:00Z&to=2026-12-24T15:00:00Z",
 			want: database.ImageQuery{
 				From: &from,
@@ -83,17 +84,21 @@ func TestParseImageQuery(t *testing.T) {
 			},
 		},
 		{
-			name:   "file availability",
+			name:   "file available",
 			target: "/api/images?file_available=true",
 			want: database.ImageQuery{
 				FileAvailable: &fileAvailable,
 			},
 		},
 		{
-			name:   "all filters",
-			target: "/api/images?camera_id=camera-id&image_ids=image-1,image-2&from=2026-12-01T10:00:00Z&to=2026-12-24T15:00:00Z&file_available=true",
+			name: "all filters",
+			target: "/api/images?camera_id=camera-1" +
+				"&image_ids=image-1,image-2" +
+				"&from=2026-12-01T10:00:00Z" +
+				"&to=2026-12-24T15:00:00Z" +
+				"&file_available=true",
 			want: database.ImageQuery{
-				CameraID:      "camera-id",
+				CameraID:      "camera-1",
 				ImageIDs:      []string{"image-1", "image-2"},
 				From:          &from,
 				To:            &to,
@@ -101,43 +106,39 @@ func TestParseImageQuery(t *testing.T) {
 			},
 		},
 		{
-			name:    "invalid from timestamp",
-			target:  "/api/images?from=not-a-timestamp",
+			name:    "invalid from",
+			target:  "/api/images?from=invalid",
 			wantErr: true,
 		},
 		{
-			name:    "invalid to timestamp",
-			target:  "/api/images?to=not-a-timestamp",
+			name:    "invalid to",
+			target:  "/api/images?to=invalid",
 			wantErr: true,
 		},
 		{
-			name:    "invalid file availability",
-			target:  "/api/images?file_available=maybe",
+			name:    "invalid file available",
+			target:  "/api/images?file_available=invalid",
 			wantErr: true,
 		},
 		{
 			name:    "multiple invalid parameters",
-			target:  "/api/images?from=invalid&to=invalid&file_available=maybe",
+			target:  "/api/images?from=invalid&to=invalid&file_available=invalid",
 			wantErr: true,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := httptest.NewRequest("GET", tt.target, nil)
+			req := httptest.NewRequest(http.MethodGet, tt.target, nil)
 
-			got, err := parseImageQuery(r)
+			got, err := parseImageQuery(req)
 
 			if (err != nil) != tt.wantErr {
-				t.Fatalf("parseImageQuery() error = %v, wantErr %v", err, tt.wantErr)
+				t.Fatalf("expected error %v, got %v", tt.wantErr, err)
 			}
 
-			if tt.wantErr {
-				return
-			}
-
-			if !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("parseImageQuery() = %+v, want %+v", got, tt.want)
+			if !tt.wantErr && !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("expected %+v, got %+v", tt.want, got)
 			}
 		})
 	}

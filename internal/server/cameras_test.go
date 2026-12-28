@@ -5,35 +5,22 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/NebojsaJovanovic95/VISP/internal/config"
-	"github.com/NebojsaJovanovic95/VISP/internal/database"
+	"github.com/google/uuid"
 )
 
 func TestListCamerasRoute(t *testing.T) {
-	if os.Getenv("POSTGRES_PASSWORD") == "" {
-		t.Skip("PostgreSQL environment variables are not configured")
-	}
+	server, pool := newIntegrationDependencies(t)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
+	ctx := context.Background()
+	prefix := "list-cameras-" + uuid.NewString()
 
-	cfg, err := config.LoadServer()
-	if err != nil {
-		t.Fatalf("load configuration: %v", err)
-	}
+	registerTestCleanup(t, pool, prefix)
 
-	db, err := database.New(ctx, cfg.Database)
-	if err != nil {
-		t.Fatalf("connect to PostgreSQL: %v", err)
-	}
-	defer db.Close()
-
-	server := New(db, nil, nil, 0, 0)
+	cameraName := prefix + "-camera"
+	cameraID := createTestCamera(t, ctx, pool, cameraName)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/cameras", nil)
 	rec := httptest.NewRecorder()
@@ -59,13 +46,17 @@ func TestListCamerasRoute(t *testing.T) {
 		t.Fatal("expected JSON array, got nil")
 	}
 
+	var found bool
+
 	for _, camera := range cameras {
-		if camera.CameraID == "" {
-			t.Error("expected camera ID")
+		if camera.CameraID != cameraID {
+			continue
 		}
 
-		if camera.CameraName == "" {
-			t.Error("expected camera name")
+		found = true
+
+		if camera.CameraName != cameraName {
+			t.Errorf("expected camera name %q, got %q", cameraName, camera.CameraName)
 		}
 
 		if camera.RTSPURL == "" {
@@ -77,7 +68,29 @@ func TestListCamerasRoute(t *testing.T) {
 				camera.AcquisitionIntervalSeconds)
 		}
 	}
+
+	if !found {
+		t.Errorf("expected camera %q in response", cameraID)
+	}
 }
+
+func TestListCamerasDatabaseError(t *testing.T) {
+	server, _ := newIntegrationDependencies(t)
+
+	// Close the database to simulate a database failure.
+	server.db.Close()
+
+	req := httptest.NewRequest(http.MethodGet, "/api/cameras", nil)
+	rec := httptest.NewRecorder()
+
+	server.Router().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("expected status %d, got %d",
+			http.StatusInternalServerError, rec.Code)
+	}
+}
+
 func TestCameraStatusHandler(t *testing.T) {
 	tests := []struct {
 		name       string
