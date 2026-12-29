@@ -242,6 +242,12 @@ func TestReceiveFrameHandlerUnknownCamera(t *testing.T) {
 		t.Fatalf("marshal frame metadata: %v", err)
 	}
 
+	var imagesBefore int
+	err = pool.QueryRow(ctx, `SELECT COUNT(*) FROM images`).Scan(&imagesBefore)
+	if err != nil {
+		t.Fatalf("count images before request: %v", err)
+	}
+
 	req := newFrameMultipartRequest(t, string(metadata), true, validTestPNG(t), true)
 	rec := httptest.NewRecorder()
 
@@ -256,24 +262,15 @@ func TestReceiveFrameHandlerUnknownCamera(t *testing.T) {
 		t.Errorf("expected uploaded object despite database failure, got %d objects", len(objects))
 	}
 
-	var imageCount int
-
-	err = pool.QueryRow(ctx, `
-		SELECT COUNT(*)
-		FROM images
-		WHERE image_id IN (
-			SELECT image_id FROM images
-		)
-		AND camera_id NOT IN (
-			SELECT camera_id FROM cameras
-		)
-	`).Scan(&imageCount)
+	var imagesAfter int
+	err = pool.QueryRow(ctx, `SELECT COUNT(*) FROM images`).Scan(&imagesAfter)
 	if err != nil {
-		t.Fatalf("check persisted images: %v", err)
+		t.Fatalf("count images after request: %v", err)
 	}
 
-	if imageCount != 0 {
-		t.Errorf("expected no image records for unknown camera, got %d", imageCount)
+	if imagesAfter != imagesBefore {
+		t.Errorf("expected no image record to be created, got %d additional records",
+			imagesAfter-imagesBefore)
 	}
 }
 
