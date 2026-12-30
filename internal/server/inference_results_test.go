@@ -7,8 +7,6 @@ import (
 
 	"github.com/NebojsaJovanovic95/VISP/internal/database"
 	"github.com/NebojsaJovanovic95/VISP/internal/messaging"
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestValidateInferenceResult(t *testing.T) {
@@ -356,88 +354,4 @@ func TestMarkInferenceTaskFailed(t *testing.T) {
 	if task.RetryCount != 0 {
 		t.Errorf("expected retry count 0, got %d", task.RetryCount)
 	}
-}
-
-// newInferenceResultPersistenceFixture creates a submitted task for persistence tests.
-func newInferenceResultPersistenceFixture(t *testing.T) (*Server, *pgxpool.Pool, context.Context, string) {
-	t.Helper()
-
-	server, pool := newSchedulerIntegrationDependencies(t)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	t.Cleanup(cancel)
-
-	prefix := "inference-result-" + uuid.NewString() + "-"
-
-	registerSchedulerIntegrationCleanup(t, pool, prefix)
-	registerInferenceResultCleanup(t, pool, prefix)
-
-	cameraID := createSchedulerTestCamera(t, ctx, pool, prefix+"camera")
-	modelID := createSchedulerTestModel(t, ctx, pool, prefix+"model")
-
-	assignment := createSchedulerTestAssignment(
-		t, ctx, pool, prefix, cameraID, modelID, "assignment", "",
-	)
-
-	imageID := createSchedulerTestImage(
-		t, ctx, pool, cameraID, time.Now().UTC(),
-	)
-
-	taskID := createSchedulerTestTask(
-		t, ctx, pool, assignment, imageID, time.Now().UTC(),
-	)
-
-	_, err := pool.Exec(ctx, `
-		UPDATE inference_tasks
-		SET status = $2, submitted_at = NOW()
-		WHERE task_id = $1
-	`, taskID, database.InferenceTaskStatusSubmitted)
-	if err != nil {
-		t.Fatalf("mark inference task as submitted: %v", err)
-	}
-
-	return server, pool, ctx, taskID
-}
-
-// registerInferenceResultCleanup removes result records before the shared
-// scheduler cleanup removes their referenced inference tasks.
-func registerInferenceResultCleanup(t *testing.T, pool *pgxpool.Pool, prefix string) {
-	t.Helper()
-
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-
-		_, err := pool.Exec(ctx, `
-			DELETE FROM detections
-			WHERE result_id IN (
-				SELECT ir.result_id
-				FROM inference_results ir
-				JOIN inference_tasks it ON it.task_id = ir.task_id
-				JOIN camera_subscriptions cs
-					ON cs.camera_subscription_id = it.camera_subscription_id
-				JOIN cameras c ON c.camera_id = cs.camera_id
-				WHERE c.camera_name LIKE $1
-			)
-		`, prefix+"%")
-		if err != nil {
-			t.Errorf("clean up inference result detections: %v", err)
-			return
-		}
-
-		_, err = pool.Exec(ctx, `
-			DELETE FROM inference_results
-			WHERE task_id IN (
-				SELECT it.task_id
-				FROM inference_tasks it
-				JOIN camera_subscriptions cs
-					ON cs.camera_subscription_id = it.camera_subscription_id
-				JOIN cameras c ON c.camera_id = cs.camera_id
-				WHERE c.camera_name LIKE $1
-			)
-		`, prefix+"%")
-		if err != nil {
-			t.Errorf("clean up inference results: %v", err)
-		}
-	})
 }

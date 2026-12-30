@@ -164,7 +164,7 @@ func TestGetDetectionsHandler(t *testing.T) {
 
 	prefix := "get-detections-integration-" + uuid.NewString() + "-"
 	registerSchedulerIntegrationCleanup(t, pool, prefix)
-	registerInferenceResultCleanup(t, pool, prefix)
+	registerTestCleanup(t, pool, prefix)
 
 	cameraID := createSchedulerTestCamera(t, ctx, pool, prefix+"camera")
 	modelID := createSchedulerTestModel(t, ctx, pool, prefix+"model")

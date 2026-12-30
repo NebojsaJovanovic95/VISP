@@ -341,6 +341,46 @@ func createTestInferenceTask(
 	return taskID
 }
 
+func newInferenceResultPersistenceFixture(t *testing.T) (*Server, *pgxpool.Pool, context.Context, string) {
+	t.Helper()
+
+	server, pool := newSchedulerIntegrationDependencies(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	t.Cleanup(cancel)
+
+	prefix := "inference-result-" + uuid.NewString() + "-"
+
+	registerSchedulerIntegrationCleanup(t, pool, prefix)
+	registerTestCleanup(t, pool, prefix)
+
+	cameraID := createSchedulerTestCamera(t, ctx, pool, prefix+"camera")
+	modelID := createSchedulerTestModel(t, ctx, pool, prefix+"model")
+
+	assignment := createSchedulerTestAssignment(
+		t, ctx, pool, prefix, cameraID, modelID, "assignment", "",
+	)
+
+	imageID := createSchedulerTestImage(
+		t, ctx, pool, cameraID, time.Now().UTC(),
+	)
+
+	taskID := createSchedulerTestTask(
+		t, ctx, pool, assignment, imageID, time.Now().UTC(),
+	)
+
+	_, err := pool.Exec(ctx, `
+		UPDATE inference_tasks
+		SET status = $2, submitted_at = NOW()
+		WHERE task_id = $1
+	`, taskID, database.InferenceTaskStatusSubmitted)
+	if err != nil {
+		t.Fatalf("mark inference task as submitted: %v", err)
+	}
+
+	return server, pool, ctx, taskID
+}
+
 // Test data cleanup.
 
 func registerTestCleanup(
