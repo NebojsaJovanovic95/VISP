@@ -24,8 +24,8 @@ func TestGetImagesHandler(t *testing.T) {
 	prefix := "get-images-integration-" + uuid.NewString() + "-"
 	registerTestCleanup(t, pool, prefix)
 
-	cameraID := createSchedulerTestCamera(t, ctx, pool, prefix+"camera")
-	otherCameraID := createSchedulerTestCamera(t, ctx, pool, prefix+"other-camera")
+	cameraID := createTestCamera(t, ctx, pool, prefix+"camera")
+	otherCameraID := createTestCamera(t, ctx, pool, prefix+"other-camera")
 
 	availableImageID := createTestImage(t, ctx, pool, cameraID, time.Now().UTC())
 	unavailableImageID := createTestImage(t, ctx, pool, cameraID, time.Now().UTC().Add(-time.Minute))
@@ -165,8 +165,8 @@ func TestGetDetectionsHandler(t *testing.T) {
 	prefix := "get-detections-integration-" + uuid.NewString() + "-"
 	registerTestCleanup(t, pool, prefix)
 
-	cameraID := createSchedulerTestCamera(t, ctx, pool, prefix+"camera")
-	modelID := createSchedulerTestModel(t, ctx, pool, prefix+"model")
+	cameraID := createTestCamera(t, ctx, pool, prefix+"camera")
+	modelID := createTestModel(t, ctx, pool, prefix+"model")
 	assignment := createTestAssignment(
 		t, ctx, pool, prefix, cameraID, modelID,
 		prefix+"subscription", "5m",

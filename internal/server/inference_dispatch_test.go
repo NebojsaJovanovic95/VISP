@@ -27,8 +27,8 @@ func TestDispatchInferenceTasks(t *testing.T) {
 	prefix := "dispatch-integration-" + uuid.NewString() + "-"
 	registerTestCleanup(t, pool, prefix)
 
-	cameraID := createSchedulerTestCamera(t, ctx, pool, prefix+"camera")
-	modelID := createSchedulerTestModel(t, ctx, pool, prefix+"model")
+	cameraID := createTestCamera(t, ctx, pool, prefix+"camera")
+	modelID := createTestModel(t, ctx, pool, prefix+"model")
 
 	// Create two assignments that share the same model and image.
 	firstAssignment := createTestAssignment(
@@ -247,8 +247,8 @@ func TestDispatchInferenceTasksPublisherUnavailable(t *testing.T) {
 	prefix := "dispatch-unavailable-" + uuid.NewString() + "-"
 	registerTestCleanup(t, pool, prefix)
 
-	cameraID := createSchedulerTestCamera(t, ctx, pool, prefix+"camera")
-	modelID := createSchedulerTestModel(t, ctx, pool, prefix+"model")
+	cameraID := createTestCamera(t, ctx, pool, prefix+"camera")
+	modelID := createTestModel(t, ctx, pool, prefix+"model")
 
 	assignment := createTestAssignment(
 		t, ctx, pool, prefix, cameraID, modelID, "assignment", "",
@@ -288,8 +288,8 @@ func TestDispatchInferenceTasksImageUnavailable(t *testing.T) {
 	prefix := "dispatch-image-unavailable-" + uuid.NewString() + "-"
 	registerTestCleanup(t, pool, prefix)
 
-	cameraID := createSchedulerTestCamera(t, ctx, pool, prefix+"camera")
-	modelID := createSchedulerTestModel(t, ctx, pool, prefix+"model")
+	cameraID := createTestCamera(t, ctx, pool, prefix+"camera")
+	modelID := createTestModel(t, ctx, pool, prefix+"model")
 
 	assignment := createTestAssignment(
 		t, ctx, pool, prefix, cameraID, modelID, "assignment", "",

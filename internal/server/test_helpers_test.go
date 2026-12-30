@@ -354,7 +354,7 @@ func newInferenceResultPersistenceFixture(t *testing.T) (*Server, *pgxpool.Pool,
 	registerTestCleanup(t, pool, prefix)
 
 	cameraID := createTestCamera(t, ctx, pool, prefix+"camera")
-	modelID := createSchedulerTestModel(t, ctx, pool, prefix+"model")
+	modelID := createTestModel(t, ctx, pool, prefix+"model")
 
 	assignment := createTestAssignment(
 		t, ctx, pool, prefix, cameraID, modelID, "assignment", "",
@@ -482,4 +482,44 @@ func assertHealthResponse(t *testing.T, rec *httptest.ResponseRecorder) {
 	if rec.Body.String() != "OK" {
 		t.Errorf("expected body %q, got %q", "OK", rec.Body.String())
 	}
+}
+
+func schedulerTestPostgresURL(t *testing.T) string {
+	t.Helper()
+
+	host := os.Getenv("POSTGRES_HOST")
+	if host == "" {
+		host = "localhost"
+	}
+
+	port := os.Getenv("POSTGRES_PORT")
+	if port == "" {
+		port = "5432"
+	}
+
+	databaseName := os.Getenv("POSTGRES_DB")
+	username := os.Getenv("POSTGRES_USER")
+	password := os.Getenv("POSTGRES_PASSWORD")
+
+	if databaseName == "" || username == "" {
+		t.Fatal("POSTGRES_DB and POSTGRES_USER must be configured")
+	}
+
+	sslMode := os.Getenv("POSTGRES_SSLMODE")
+	if sslMode == "" {
+		sslMode = "disable"
+	}
+
+	u := url.URL{
+		Scheme: "postgres",
+		User:   url.UserPassword(username, password),
+		Host:   net.JoinHostPort(host, port),
+		Path:   "/" + databaseName,
+	}
+
+	query := u.Query()
+	query.Set("sslmode", sslMode)
+	u.RawQuery = query.Encode()
+
+	return u.String()
 }

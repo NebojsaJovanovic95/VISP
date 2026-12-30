@@ -3,15 +3,11 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"net"
-	"net/url"
-	"os"
 	"testing"
 	"time"
 
 	"github.com/NebojsaJovanovic95/VISP/internal/database"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestScheduleInferenceForCamera(t *testing.T) {
@@ -23,8 +19,8 @@ func TestScheduleInferenceForCamera(t *testing.T) {
 	prefix := "scheduler-integration-" + uuid.NewString() + "-"
 	registerTestCleanup(t, pool, prefix)
 
-	cameraID := createSchedulerTestCamera(t, ctx, pool, prefix+"camera")
-	modelID := createSchedulerTestModel(t, ctx, pool, prefix+"model")
+	cameraID := createTestCamera(t, ctx, pool, prefix+"camera")
+	modelID := createTestModel(t, ctx, pool, prefix+"model")
 
 	// Create assignments with different scheduling conditions.
 	firstTask := createTestAssignment(
@@ -223,8 +219,8 @@ func TestScheduleInferenceForCameraWithoutAvailableImage(t *testing.T) {
 	prefix := "scheduler-no-image-" + uuid.NewString() + "-"
 	registerTestCleanup(t, pool, prefix)
 
-	cameraID := createSchedulerTestCamera(t, ctx, pool, prefix+"camera")
-	modelID := createSchedulerTestModel(t, ctx, pool, prefix+"model")
+	cameraID := createTestCamera(t, ctx, pool, prefix+"camera")
+	modelID := createTestModel(t, ctx, pool, prefix+"model")
 
 	createTestAssignment(
 		t, ctx, pool, prefix, cameraID, modelID, "assignment", "",
@@ -238,107 +234,4 @@ func TestScheduleInferenceForCameraWithoutAvailableImage(t *testing.T) {
 	if len(tasks) != 0 {
 		t.Errorf("expected no inference tasks, got %d", len(tasks))
 	}
-}
-
-// Integration test dependencies and fixture helpers.
-
-func schedulerTestPostgresURL(t *testing.T) string {
-	t.Helper()
-
-	host := os.Getenv("POSTGRES_HOST")
-	if host == "" {
-		host = "localhost"
-	}
-
-	port := os.Getenv("POSTGRES_PORT")
-	if port == "" {
-		port = "5432"
-	}
-
-	databaseName := os.Getenv("POSTGRES_DB")
-	username := os.Getenv("POSTGRES_USER")
-	password := os.Getenv("POSTGRES_PASSWORD")
-
-	if databaseName == "" || username == "" {
-		t.Fatal("POSTGRES_DB and POSTGRES_USER must be configured")
-	}
-
-	sslMode := os.Getenv("POSTGRES_SSLMODE")
-	if sslMode == "" {
-		sslMode = "disable"
-	}
-
-	u := url.URL{
-		Scheme: "postgres",
-		User:   url.UserPassword(username, password),
-		Host:   net.JoinHostPort(host, port),
-		Path:   "/" + databaseName,
-	}
-
-	query := u.Query()
-	query.Set("sslmode", sslMode)
-	u.RawQuery = query.Encode()
-
-	return u.String()
-}
-
-func createSchedulerTestCamera(
-	t *testing.T,
-	ctx context.Context,
-	pool *pgxpool.Pool,
-	name string,
-) string {
-	t.Helper()
-
-	var cameraID string
-
-	err := pool.QueryRow(ctx, `
-		INSERT INTO cameras (
-			camera_name,
-			rtsp_url,
-			status,
-			acquisition_interval
-		)
-		VALUES ($1, $2, 'active', INTERVAL '5 seconds')
-		RETURNING camera_id::text
-	`,
-		name,
-		"rtsp://example.invalid/"+uuid.NewString(),
-	).Scan(&cameraID)
-	if err != nil {
-		t.Fatalf("create scheduler test camera: %v", err)
-	}
-
-	return cameraID
-}
-
-func createSchedulerTestModel(
-	t *testing.T,
-	ctx context.Context,
-	pool *pgxpool.Pool,
-	name string,
-) string {
-	t.Helper()
-
-	var modelID string
-
-	err := pool.QueryRow(ctx, `
-		INSERT INTO models (
-			model_name,
-			model_reference,
-			model_type,
-			version,
-			status
-		)
-		VALUES ($1, $2, 'object-detection', '1.0.0', 'active')
-		RETURNING model_id::text
-	`,
-		name,
-		"reference-"+name,
-	).Scan(&modelID)
-	if err != nil {
-		t.Fatalf("create scheduler test model: %v", err)
-	}
-
-	return modelID
 }
