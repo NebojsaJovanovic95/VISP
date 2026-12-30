@@ -8,7 +8,6 @@ import (
 func TestIsInferenceDue(t *testing.T) {
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 
-	lastTaskCreatedAt := now.Add(-30 * time.Second)
 	beforeDue := now.Add(-11 * time.Second)
 	atDue := now.Add(-30 * time.Second)
 	afterDue := now.Add(-45 * time.Second)
@@ -88,8 +87,6 @@ func TestIsInferenceDue(t *testing.T) {
 			wantErr:      true,
 		},
 	}
-
-	_ = lastTaskCreatedAt // The individual cases provide their own timestamps.
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
