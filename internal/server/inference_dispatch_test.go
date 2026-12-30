@@ -19,13 +19,13 @@ func TestDispatchInferenceTasks(t *testing.T) {
 		t.Skip("RabbitMQ integration test is not enabled")
 	}
 
-	server, pool := newSchedulerIntegrationDependencies(t)
+	server, pool := newIntegrationDependencies(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
 	prefix := "dispatch-integration-" + uuid.NewString() + "-"
-	registerSchedulerIntegrationCleanup(t, pool, prefix)
+	registerTestCleanup(t, pool, prefix)
 
 	cameraID := createSchedulerTestCamera(t, ctx, pool, prefix+"camera")
 	modelID := createSchedulerTestModel(t, ctx, pool, prefix+"model")
@@ -239,13 +239,13 @@ func TestDispatchInferenceTasksNoTasks(t *testing.T) {
 }
 
 func TestDispatchInferenceTasksPublisherUnavailable(t *testing.T) {
-	server, pool := newSchedulerIntegrationDependencies(t)
+	server, pool := newIntegrationDependencies(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
 	prefix := "dispatch-unavailable-" + uuid.NewString() + "-"
-	registerSchedulerIntegrationCleanup(t, pool, prefix)
+	registerTestCleanup(t, pool, prefix)
 
 	cameraID := createSchedulerTestCamera(t, ctx, pool, prefix+"camera")
 	modelID := createSchedulerTestModel(t, ctx, pool, prefix+"model")
@@ -280,13 +280,13 @@ func TestDispatchInferenceTasksPublisherUnavailable(t *testing.T) {
 }
 
 func TestDispatchInferenceTasksImageUnavailable(t *testing.T) {
-	server, pool := newSchedulerIntegrationDependencies(t)
+	server, pool := newIntegrationDependencies(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
 	prefix := "dispatch-image-unavailable-" + uuid.NewString() + "-"
-	registerSchedulerIntegrationCleanup(t, pool, prefix)
+	registerTestCleanup(t, pool, prefix)
 
 	cameraID := createSchedulerTestCamera(t, ctx, pool, prefix+"camera")
 	modelID := createSchedulerTestModel(t, ctx, pool, prefix+"model")

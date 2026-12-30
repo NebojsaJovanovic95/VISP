@@ -344,14 +344,13 @@ func createTestInferenceTask(
 func newInferenceResultPersistenceFixture(t *testing.T) (*Server, *pgxpool.Pool, context.Context, string) {
 	t.Helper()
 
-	server, pool := newSchedulerIntegrationDependencies(t)
+	server, pool := newIntegrationDependencies(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	t.Cleanup(cancel)
 
 	prefix := "inference-result-" + uuid.NewString() + "-"
 
-	registerSchedulerIntegrationCleanup(t, pool, prefix)
 	registerTestCleanup(t, pool, prefix)
 
 	cameraID := createSchedulerTestCamera(t, ctx, pool, prefix+"camera")

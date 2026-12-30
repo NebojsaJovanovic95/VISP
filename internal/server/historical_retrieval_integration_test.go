@@ -16,13 +16,13 @@ import (
 )
 
 func TestGetImagesHandler(t *testing.T) {
-	server, pool := newSchedulerIntegrationDependencies(t)
+	server, pool := newIntegrationDependencies(t)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 
 	prefix := "get-images-integration-" + uuid.NewString() + "-"
-	registerSchedulerIntegrationCleanup(t, pool, prefix)
+	registerTestCleanup(t, pool, prefix)
 
 	cameraID := createSchedulerTestCamera(t, ctx, pool, prefix+"camera")
 	otherCameraID := createSchedulerTestCamera(t, ctx, pool, prefix+"other-camera")
@@ -157,13 +157,12 @@ func TestGetImagesHandler(t *testing.T) {
 }
 
 func TestGetDetectionsHandler(t *testing.T) {
-	server, pool := newSchedulerIntegrationDependencies(t)
+	server, pool := newIntegrationDependencies(t)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 
 	prefix := "get-detections-integration-" + uuid.NewString() + "-"
-	registerSchedulerIntegrationCleanup(t, pool, prefix)
 	registerTestCleanup(t, pool, prefix)
 
 	cameraID := createSchedulerTestCamera(t, ctx, pool, prefix+"camera")

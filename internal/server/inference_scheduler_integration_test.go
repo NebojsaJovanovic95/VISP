@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/NebojsaJovanovic95/VISP/internal/config"
 	"github.com/NebojsaJovanovic95/VISP/internal/database"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -22,13 +21,13 @@ type schedulerTestAssignment struct {
 }
 
 func TestScheduleInferenceForCamera(t *testing.T) {
-	server, pool := newSchedulerIntegrationDependencies(t)
+	server, pool := newIntegrationDependencies(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
 	prefix := "scheduler-integration-" + uuid.NewString() + "-"
-	registerSchedulerIntegrationCleanup(t, pool, prefix)
+	registerTestCleanup(t, pool, prefix)
 
 	cameraID := createSchedulerTestCamera(t, ctx, pool, prefix+"camera")
 	modelID := createSchedulerTestModel(t, ctx, pool, prefix+"model")
@@ -222,13 +221,13 @@ func TestScheduleInferenceForCamera(t *testing.T) {
 }
 
 func TestScheduleInferenceForCameraWithoutAvailableImage(t *testing.T) {
-	server, pool := newSchedulerIntegrationDependencies(t)
+	server, pool := newIntegrationDependencies(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
 	prefix := "scheduler-no-image-" + uuid.NewString() + "-"
-	registerSchedulerIntegrationCleanup(t, pool, prefix)
+	registerTestCleanup(t, pool, prefix)
 
 	cameraID := createSchedulerTestCamera(t, ctx, pool, prefix+"camera")
 	modelID := createSchedulerTestModel(t, ctx, pool, prefix+"model")
@@ -248,46 +247,6 @@ func TestScheduleInferenceForCameraWithoutAvailableImage(t *testing.T) {
 }
 
 // Integration test dependencies and fixture helpers.
-
-func newSchedulerIntegrationDependencies(t *testing.T) (*Server, *pgxpool.Pool) {
-	t.Helper()
-
-	if os.Getenv("POSTGRES_PASSWORD") == "" {
-		t.Skip("PostgreSQL environment variables are not configured")
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	cfg, err := config.LoadServer()
-	if err != nil {
-		t.Fatalf("load configuration: %v", err)
-	}
-
-	db, err := database.New(ctx, cfg.Database)
-	if err != nil {
-		t.Fatalf("connect to PostgreSQL: %v", err)
-	}
-
-	pool, err := pgxpool.New(ctx, schedulerTestPostgresURL(t))
-	if err != nil {
-		db.Close()
-		t.Fatalf("create PostgreSQL test pool: %v", err)
-	}
-
-	if err := pool.Ping(ctx); err != nil {
-		pool.Close()
-		db.Close()
-		t.Fatalf("ping PostgreSQL test pool: %v", err)
-	}
-
-	t.Cleanup(func() {
-		pool.Close()
-		db.Close()
-	})
-
-	return &Server{db: db}, pool
-}
 
 func schedulerTestPostgresURL(t *testing.T) string {
 	t.Helper()
@@ -327,66 +286,6 @@ func schedulerTestPostgresURL(t *testing.T) string {
 	u.RawQuery = query.Encode()
 
 	return u.String()
-}
-
-func registerSchedulerIntegrationCleanup(
-	t *testing.T,
-	pool *pgxpool.Pool,
-	prefix string,
-) {
-	t.Helper()
-
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-
-		statements := []string{
-			`
-				DELETE FROM inference_tasks
-				WHERE camera_subscription_id IN (
-					SELECT cs.camera_subscription_id
-					FROM camera_subscriptions cs
-					JOIN cameras c ON c.camera_id = cs.camera_id
-					WHERE c.camera_name LIKE $1
-				)
-			`,
-			`
-				DELETE FROM images
-				WHERE camera_id IN (
-					SELECT camera_id
-					FROM cameras
-					WHERE camera_name LIKE $1
-				)
-			`,
-			`
-				DELETE FROM camera_subscriptions
-				WHERE camera_id IN (
-					SELECT camera_id
-					FROM cameras
-					WHERE camera_name LIKE $1
-				)
-			`,
-			`
-				DELETE FROM subscriptions
-				WHERE subscription_name LIKE $1
-			`,
-			`
-				DELETE FROM models
-				WHERE model_name LIKE $1
-			`,
-			`
-				DELETE FROM cameras
-				WHERE camera_name LIKE $1
-			`,
-		}
-
-		for _, statement := range statements {
-			if _, err := pool.Exec(ctx, statement, prefix+"%"); err != nil {
-				t.Errorf("clean up scheduler integration test data: %v", err)
-				return
-			}
-		}
-	})
 }
 
 func createSchedulerTestCamera(
