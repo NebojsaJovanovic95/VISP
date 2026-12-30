@@ -57,13 +57,15 @@ func TestGetImagesHandler(t *testing.T) {
 		wantImageID   string
 		wantAvailable *bool
 		wantCameraID  string
+		wantImageIDs  []string
 	}{
 		{
-			name:         "available images",
-			query:        "?camera_id=" + cameraID + "&file_available=true",
-			wantCount:    1,
-			wantImageID:  availableImageID,
-			wantCameraID: cameraID,
+			name:          "available images",
+			query:         "?camera_id=" + cameraID + "&file_available=true",
+			wantCount:     1,
+			wantImageID:   availableImageID,
+			wantAvailable: new(true),
+			wantCameraID:  cameraID,
 		},
 		{
 			name:          "unavailable images",
@@ -74,9 +76,10 @@ func TestGetImagesHandler(t *testing.T) {
 			wantCameraID:  cameraID,
 		},
 		{
-			name:      "image IDs",
-			query:     "?image_ids=" + availableImageID + "," + otherImageID,
-			wantCount: 2,
+			name:         "image IDs",
+			query:        "?image_ids=" + availableImageID + "," + otherImageID,
+			wantCount:    2,
+			wantImageIDs: []string{availableImageID, otherImageID},
 		},
 	}
 
@@ -103,6 +106,20 @@ func TestGetImagesHandler(t *testing.T) {
 
 			if got := len(response.Images); got != tt.wantCount {
 				t.Fatalf("image count = %d, want %d", got, tt.wantCount)
+			}
+
+			if len(tt.wantImageIDs) > 0 {
+				gotIDs := make(map[string]bool, len(response.Images))
+
+				for _, image := range response.Images {
+					gotIDs[image.ImageID] = true
+				}
+
+				for _, wantID := range tt.wantImageIDs {
+					if !gotIDs[wantID] {
+						t.Errorf("response missing image ID %q", wantID)
+					}
+				}
 			}
 
 			if tt.wantImageID != "" {
