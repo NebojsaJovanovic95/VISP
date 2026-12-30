@@ -12,6 +12,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -242,12 +243,6 @@ func TestReceiveFrameHandlerUnknownCamera(t *testing.T) {
 		t.Fatalf("marshal frame metadata: %v", err)
 	}
 
-	var imagesBefore int
-	err = pool.QueryRow(ctx, `SELECT COUNT(*) FROM images`).Scan(&imagesBefore)
-	if err != nil {
-		t.Fatalf("count images before request: %v", err)
-	}
-
 	req := newFrameMultipartRequest(t, string(metadata), true, validTestPNG(t), true)
 	rec := httptest.NewRecorder()
 
@@ -259,18 +254,25 @@ func TestReceiveFrameHandlerUnknownCamera(t *testing.T) {
 	}
 
 	if len(objects) != 1 {
-		t.Errorf("expected uploaded object despite database failure, got %d objects", len(objects))
+		t.Fatalf("expected one uploaded object, got %d", len(objects))
 	}
 
-	var imagesAfter int
-	err = pool.QueryRow(ctx, `SELECT COUNT(*) FROM images`).Scan(&imagesAfter)
-	if err != nil {
-		t.Fatalf("count images after request: %v", err)
-	}
+	for objectPath := range objects {
+		var imageCount int
 
-	if imagesAfter != imagesBefore {
-		t.Errorf("expected no image record to be created, got %d additional records",
-			imagesAfter-imagesBefore)
+		err := pool.QueryRow(ctx, `
+			SELECT COUNT(*)
+			FROM images
+			WHERE image_reference = $1
+		`, strings.TrimPrefix(objectPath, "/visp/")).Scan(&imageCount)
+		if err != nil {
+			t.Fatalf("check image record: %v", err)
+		}
+
+		if imageCount != 0 {
+			t.Errorf("expected no image record for uploaded object %q, got %d",
+				objectPath, imageCount)
+		}
 	}
 }
 
