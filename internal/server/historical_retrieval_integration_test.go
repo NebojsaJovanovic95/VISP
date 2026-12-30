@@ -27,9 +27,9 @@ func TestGetImagesHandler(t *testing.T) {
 	cameraID := createSchedulerTestCamera(t, ctx, pool, prefix+"camera")
 	otherCameraID := createSchedulerTestCamera(t, ctx, pool, prefix+"other-camera")
 
-	availableImageID := createSchedulerTestImage(t, ctx, pool, cameraID, time.Now().UTC())
-	unavailableImageID := createSchedulerTestImage(t, ctx, pool, cameraID, time.Now().UTC().Add(-time.Minute))
-	otherImageID := createSchedulerTestImage(t, ctx, pool, otherCameraID, time.Now().UTC())
+	availableImageID := createTestImage(t, ctx, pool, cameraID, time.Now().UTC())
+	unavailableImageID := createTestImage(t, ctx, pool, cameraID, time.Now().UTC().Add(-time.Minute))
+	otherImageID := createTestImage(t, ctx, pool, otherCameraID, time.Now().UTC())
 
 	_, err := pool.Exec(ctx, `
 		UPDATE images
@@ -167,14 +167,14 @@ func TestGetDetectionsHandler(t *testing.T) {
 
 	cameraID := createSchedulerTestCamera(t, ctx, pool, prefix+"camera")
 	modelID := createSchedulerTestModel(t, ctx, pool, prefix+"model")
-	assignment := createSchedulerTestAssignment(
+	assignment := createTestAssignment(
 		t, ctx, pool, prefix, cameraID, modelID,
 		prefix+"subscription", "5m",
 	)
 
 	capturedAt := time.Now().UTC().Add(-time.Minute)
-	imageID := createSchedulerTestImage(t, ctx, pool, cameraID, capturedAt)
-	taskID := createSchedulerTestTask(t, ctx, pool, assignment, imageID, capturedAt)
+	imageID := createTestImage(t, ctx, pool, cameraID, capturedAt)
+	taskID := createTestInferenceTask(t, ctx, pool, assignment, imageID, capturedAt)
 
 	detections := []database.Detection{
 		{

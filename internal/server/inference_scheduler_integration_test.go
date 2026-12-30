@@ -14,12 +14,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type schedulerTestAssignment struct {
-	CameraSubscriptionID string
-	SubscriptionID       string
-	ModelID              string
-}
-
 func TestScheduleInferenceForCamera(t *testing.T) {
 	server, pool := newIntegrationDependencies(t)
 
@@ -33,22 +27,22 @@ func TestScheduleInferenceForCamera(t *testing.T) {
 	modelID := createSchedulerTestModel(t, ctx, pool, prefix+"model")
 
 	// Create assignments with different scheduling conditions.
-	firstTask := createSchedulerTestAssignment(
+	firstTask := createTestAssignment(
 		t, ctx, pool, prefix, cameraID, modelID, "first-task", "15 minutes",
 	)
-	notDue := createSchedulerTestAssignment(
+	notDue := createTestAssignment(
 		t, ctx, pool, prefix, cameraID, modelID, "not-due", "15 minutes",
 	)
-	due := createSchedulerTestAssignment(
+	due := createTestAssignment(
 		t, ctx, pool, prefix, cameraID, modelID, "due", "15 minutes",
 	)
-	staleImage := createSchedulerTestAssignment(
+	staleImage := createTestAssignment(
 		t, ctx, pool, prefix, cameraID, modelID, "stale-image", "5 minutes",
 	)
-	unrestrictedAge := createSchedulerTestAssignment(
+	unrestrictedAge := createTestAssignment(
 		t, ctx, pool, prefix, cameraID, modelID, "unrestricted-age", "",
 	)
-	duplicate := createSchedulerTestAssignment(
+	duplicate := createTestAssignment(
 		t, ctx, pool, prefix, cameraID, modelID, "duplicate", "15 minutes",
 	)
 
@@ -56,28 +50,28 @@ func TestScheduleInferenceForCamera(t *testing.T) {
 
 	// The latest image is ten minutes old.
 	// It is eligible for the 15-minute assignments but not the 5-minute one.
-	latestImageID := createSchedulerTestImage(
+	latestImageID := createTestImage(
 		t, ctx, pool, cameraID, now.Add(-10*time.Minute),
 	)
 
 	// Older image used by assignments that already have task history.
-	olderImageID := createSchedulerTestImage(
+	olderImageID := createTestImage(
 		t, ctx, pool, cameraID, now.Add(-time.Hour),
 	)
 
 	// This assignment has a task, but its 30-second interval has not elapsed.
-	createSchedulerTestTask(
+	createTestInferenceTask(
 		t, ctx, pool, notDue, olderImageID, now.Add(-10*time.Second),
 	)
 
 	// This assignment has a task whose interval has elapsed.
-	createSchedulerTestTask(
+	createTestInferenceTask(
 		t, ctx, pool, due, olderImageID, now.Add(-time.Minute),
 	)
 
 	// This assignment already has a task for the latest image.
 	// Its interval has elapsed, but the unique constraint must prevent a duplicate.
-	createSchedulerTestTask(
+	createTestInferenceTask(
 		t, ctx, pool, duplicate, latestImageID, now.Add(-time.Minute),
 	)
 
@@ -116,7 +110,7 @@ func TestScheduleInferenceForCamera(t *testing.T) {
 		}
 	}
 
-	expectedCreatedAssignments := []schedulerTestAssignment{
+	expectedCreatedAssignments := []testAssignment{
 		firstTask,
 		due,
 		unrestrictedAge,
@@ -169,7 +163,7 @@ func TestScheduleInferenceForCamera(t *testing.T) {
 	}
 
 	// Verify assignments that must not receive a new task.
-	expectedUnchangedAssignments := []schedulerTestAssignment{
+	expectedUnchangedAssignments := []testAssignment{
 		notDue,
 		staleImage,
 		duplicate,
@@ -186,7 +180,7 @@ func TestScheduleInferenceForCamera(t *testing.T) {
 
 	// Verify the actual task counts persisted in PostgreSQL.
 	expectedTaskCounts := []struct {
-		assignment schedulerTestAssignment
+		assignment testAssignment
 		count      int
 	}{
 		{firstTask, 1},
@@ -232,7 +226,7 @@ func TestScheduleInferenceForCameraWithoutAvailableImage(t *testing.T) {
 	cameraID := createSchedulerTestCamera(t, ctx, pool, prefix+"camera")
 	modelID := createSchedulerTestModel(t, ctx, pool, prefix+"model")
 
-	createSchedulerTestAssignment(
+	createTestAssignment(
 		t, ctx, pool, prefix, cameraID, modelID, "assignment", "",
 	)
 
@@ -347,141 +341,4 @@ func createSchedulerTestModel(
 	}
 
 	return modelID
-}
-
-func createSchedulerTestAssignment(
-	t *testing.T,
-	ctx context.Context,
-	pool *pgxpool.Pool,
-	prefix string,
-	cameraID string,
-	modelID string,
-	name string,
-	maxImageAge string,
-) schedulerTestAssignment {
-	t.Helper()
-
-	var subscriptionID string
-
-	err := pool.QueryRow(ctx, `
-		INSERT INTO subscriptions (
-			subscription_name,
-			model_id,
-			inference_schedule,
-			saving_policy,
-			status,
-			max_image_age
-		)
-		VALUES (
-			$1,
-			$2,
-			'{"type":"interval","interval":"30s"}'::jsonb,
-			'{"save_images":true}'::jsonb,
-			'active',
-			NULLIF($3, '')::interval
-		)
-		RETURNING subscription_id::text
-	`,
-		prefix+name,
-		modelID,
-		maxImageAge,
-	).Scan(&subscriptionID)
-	if err != nil {
-		t.Fatalf("create scheduler test subscription: %v", err)
-	}
-
-	var cameraSubscriptionID string
-
-	err = pool.QueryRow(ctx, `
-		INSERT INTO camera_subscriptions (
-			camera_id,
-			subscription_id,
-			status
-		)
-		VALUES ($1, $2, 'active')
-		RETURNING camera_subscription_id::text
-	`,
-		cameraID,
-		subscriptionID,
-	).Scan(&cameraSubscriptionID)
-	if err != nil {
-		t.Fatalf("create scheduler test CameraSubscription: %v", err)
-	}
-
-	return schedulerTestAssignment{
-		CameraSubscriptionID: cameraSubscriptionID,
-		SubscriptionID:       subscriptionID,
-		ModelID:              modelID,
-	}
-}
-
-func createSchedulerTestImage(
-	t *testing.T,
-	ctx context.Context,
-	pool *pgxpool.Pool,
-	cameraID string,
-	capturedAt time.Time,
-) string {
-	t.Helper()
-
-	imageID := uuid.NewString()
-
-	_, err := pool.Exec(ctx, `
-		INSERT INTO images (
-			image_id,
-			image_reference,
-			camera_id,
-			camera_snapshot,
-			captured_at,
-			file_available
-		)
-		VALUES ($1, $2, $3, '{}'::jsonb, $4, TRUE)
-	`,
-		imageID,
-		"frames/"+imageID+".png",
-		cameraID,
-		capturedAt,
-	)
-	if err != nil {
-		t.Fatalf("create scheduler test image: %v", err)
-	}
-
-	return imageID
-}
-
-func createSchedulerTestTask(
-	t *testing.T,
-	ctx context.Context,
-	pool *pgxpool.Pool,
-	assignment schedulerTestAssignment,
-	imageID string,
-	createdAt time.Time,
-) string {
-	t.Helper()
-
-	var taskID string
-
-	err := pool.QueryRow(ctx, `
-		INSERT INTO inference_tasks (
-			image_id,
-			camera_subscription_id,
-			model_id,
-			subscription_snapshot,
-			model_snapshot,
-			status,
-			created_at
-		)
-		VALUES ($1, $2, $3, '{}'::jsonb, '{}'::jsonb, 'pending', $4)
-		RETURNING task_id::text
-	`,
-		imageID,
-		assignment.CameraSubscriptionID,
-		assignment.ModelID,
-		createdAt,
-	).Scan(&taskID)
-	if err != nil {
-		t.Fatalf("create scheduler test inference task: %v", err)
-	}
-
-	return taskID
 }

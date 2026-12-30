@@ -353,18 +353,18 @@ func newInferenceResultPersistenceFixture(t *testing.T) (*Server, *pgxpool.Pool,
 
 	registerTestCleanup(t, pool, prefix)
 
-	cameraID := createSchedulerTestCamera(t, ctx, pool, prefix+"camera")
+	cameraID := createTestCamera(t, ctx, pool, prefix+"camera")
 	modelID := createSchedulerTestModel(t, ctx, pool, prefix+"model")
 
-	assignment := createSchedulerTestAssignment(
+	assignment := createTestAssignment(
 		t, ctx, pool, prefix, cameraID, modelID, "assignment", "",
 	)
 
-	imageID := createSchedulerTestImage(
+	imageID := createTestImage(
 		t, ctx, pool, cameraID, time.Now().UTC(),
 	)
 
-	taskID := createSchedulerTestTask(
+	taskID := createTestInferenceTask(
 		t, ctx, pool, assignment, imageID, time.Now().UTC(),
 	)
 

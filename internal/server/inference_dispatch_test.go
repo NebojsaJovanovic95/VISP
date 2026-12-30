@@ -31,14 +31,14 @@ func TestDispatchInferenceTasks(t *testing.T) {
 	modelID := createSchedulerTestModel(t, ctx, pool, prefix+"model")
 
 	// Create two assignments that share the same model and image.
-	firstAssignment := createSchedulerTestAssignment(
+	firstAssignment := createTestAssignment(
 		t, ctx, pool, prefix, cameraID, modelID, "first", "",
 	)
-	secondAssignment := createSchedulerTestAssignment(
+	secondAssignment := createTestAssignment(
 		t, ctx, pool, prefix, cameraID, modelID, "second", "",
 	)
 
-	imageID := createSchedulerTestImage(
+	imageID := createTestImage(
 		t,
 		ctx,
 		pool,
@@ -48,10 +48,10 @@ func TestDispatchInferenceTasks(t *testing.T) {
 
 	now := time.Now().UTC().Add(-time.Minute)
 
-	firstTaskID := createSchedulerTestTask(
+	firstTaskID := createTestInferenceTask(
 		t, ctx, pool, firstAssignment, imageID, now,
 	)
-	secondTaskID := createSchedulerTestTask(
+	secondTaskID := createTestInferenceTask(
 		t, ctx, pool, secondAssignment, imageID, now,
 	)
 
@@ -250,15 +250,15 @@ func TestDispatchInferenceTasksPublisherUnavailable(t *testing.T) {
 	cameraID := createSchedulerTestCamera(t, ctx, pool, prefix+"camera")
 	modelID := createSchedulerTestModel(t, ctx, pool, prefix+"model")
 
-	assignment := createSchedulerTestAssignment(
+	assignment := createTestAssignment(
 		t, ctx, pool, prefix, cameraID, modelID, "assignment", "",
 	)
 
-	imageID := createSchedulerTestImage(
+	imageID := createTestImage(
 		t, ctx, pool, cameraID, time.Now().UTC(),
 	)
 
-	taskID := createSchedulerTestTask(
+	taskID := createTestInferenceTask(
 		t, ctx, pool, assignment, imageID, time.Now().UTC(),
 	)
 
@@ -291,15 +291,15 @@ func TestDispatchInferenceTasksImageUnavailable(t *testing.T) {
 	cameraID := createSchedulerTestCamera(t, ctx, pool, prefix+"camera")
 	modelID := createSchedulerTestModel(t, ctx, pool, prefix+"model")
 
-	assignment := createSchedulerTestAssignment(
+	assignment := createTestAssignment(
 		t, ctx, pool, prefix, cameraID, modelID, "assignment", "",
 	)
 
-	imageID := createSchedulerTestImage(
+	imageID := createTestImage(
 		t, ctx, pool, cameraID, time.Now().UTC(),
 	)
 
-	taskID := createSchedulerTestTask(
+	taskID := createTestInferenceTask(
 		t, ctx, pool, assignment, imageID, time.Now().UTC(),
 	)
 
