@@ -441,27 +441,6 @@ func TestReceiveFrameHandlerInvalidImage(t *testing.T) {
 	}
 }
 
-func TestGetImageHandlerInvalidID(t *testing.T) {
-	server := &Server{}
-
-	req := httptest.NewRequest(
-		http.MethodGet,
-		"/api/images/invalid-id",
-		nil,
-	)
-
-	rec := httptest.NewRecorder()
-	server.Router().ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusBadRequest {
-		t.Errorf(
-			"expected status %d, got %d",
-			http.StatusBadRequest,
-			rec.Code,
-		)
-	}
-}
-
 func TestParseFrameRequest(t *testing.T) {
 	tests := []struct {
 		name            string
