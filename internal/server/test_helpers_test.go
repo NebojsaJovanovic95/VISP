@@ -304,6 +304,41 @@ func createTestImage(
 	return imageID
 }
 
+func createTestImageWithReference(
+	t *testing.T,
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	cameraID string,
+	imageReference string,
+	capturedAt time.Time,
+) string {
+	t.Helper()
+
+	imageID := uuid.NewString()
+
+	_, err := pool.Exec(ctx, `
+		INSERT INTO images (
+			image_id,
+			image_reference,
+			camera_id,
+			camera_snapshot,
+			captured_at,
+			file_available
+		)
+		VALUES ($1, $2, $3, '{}'::jsonb, $4, TRUE)
+	`,
+		imageID,
+		imageReference,
+		cameraID,
+		capturedAt,
+	)
+	if err != nil {
+		t.Fatalf("create test image with reference: %v", err)
+	}
+
+	return imageID
+}
+
 func createTestInferenceTask(
 	t *testing.T,
 	ctx context.Context,

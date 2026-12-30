@@ -2,100 +2,26 @@ package server
 
 import (
 	"context"
-	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/NebojsaJovanovic95/VISP/internal/config"
-	"github.com/NebojsaJovanovic95/VISP/internal/database"
 	"github.com/NebojsaJovanovic95/VISP/internal/storage"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/google/uuid"
 )
 
 func TestRunImageRetention(t *testing.T) {
-	if os.Getenv("POSTGRES_PASSWORD") == "" {
-		t.Skip("PostgreSQL environment variables are not configured")
-	}
-
+	integrationServer, testPool := newIntegrationDependencies(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	cfg, err := config.LoadServer()
-	if err != nil {
-		t.Fatalf("load configuration: %v", err)
-	}
+	prefix := "retention-integration-" + uuid.NewString() + "-"
+	registerTestCleanup(t, testPool, prefix)
 
-	db, err := database.New(ctx, cfg.Database)
-	if err != nil {
-		t.Fatalf("connect to PostgreSQL: %v", err)
-	}
-	defer db.Close()
-
-	connURL := url.URL{
-		Scheme: "postgres",
-		User:   url.UserPassword(cfg.Database.User, cfg.Database.Password),
-		Host:   net.JoinHostPort(cfg.Database.Host, cfg.Database.Port),
-		Path:   cfg.Database.Name,
-	}
-
-	query := url.Values{}
-	query.Set("sslmode", cfg.Database.SSLMode)
-	connURL.RawQuery = query.Encode()
-
-	testPool, err := pgxpool.New(ctx, connURL.String())
-	if err != nil {
-		t.Fatalf("create test database connection: %v", err)
-	}
-	defer testPool.Close()
-
-	if err := testPool.Ping(ctx); err != nil {
-		t.Fatalf("ping test database: %v", err)
-	}
-
-	var cameraID string
-
-	err = testPool.QueryRow(ctx, `
-		INSERT INTO cameras (
-			camera_name,
-			rtsp_url,
-			location,
-			status,
-			acquisition_interval
-		)
-		VALUES ($1, $2, $3, $4, INTERVAL '5 seconds')
-		RETURNING camera_id::text
-	`,
-		"Image Retention Test",
-		"rtsp://localhost/retention-test",
-		"Test Location",
-		"active",
-	).Scan(&cameraID)
-	if err != nil {
-		t.Fatalf("insert test camera: %v", err)
-	}
-
-	defer func() {
-		_, err := testPool.Exec(ctx,
-			`DELETE FROM images WHERE camera_id = $1`,
-			cameraID,
-		)
-		if err != nil {
-			t.Errorf("delete test images: %v", err)
-		}
-
-		_, err = testPool.Exec(ctx,
-			`DELETE FROM cameras WHERE camera_id = $1`,
-			cameraID,
-		)
-		if err != nil {
-			t.Errorf("delete test camera: %v", err)
-		}
-	}()
+	cameraID := createTestCamera(t, ctx, testPool, prefix+"camera")
 
 	// Prepare three images: expired, expired with a deletion failure,
 	// and recent.
@@ -123,23 +49,7 @@ func TestRunImageRetention(t *testing.T) {
 	}
 
 	for i := range images {
-		err := testPool.QueryRow(ctx, `
-			INSERT INTO images (
-				image_reference,
-				camera_id,
-				camera_snapshot,
-				captured_at
-			)
-			VALUES ($1, $2, '{}'::jsonb, $3)
-			RETURNING image_id::text
-		`,
-			images[i].key,
-			cameraID,
-			images[i].captured,
-		).Scan(&images[i].id)
-		if err != nil {
-			t.Fatalf("insert test image %q: %v", images[i].key, err)
-		}
+		images[i].id = createTestImageWithReference(t, ctx, testPool, cameraID, images[i].key, images[i].captured)
 	}
 
 	// Simulate S3 object storage.
@@ -187,7 +97,7 @@ func TestRunImageRetention(t *testing.T) {
 		t.Fatalf("initialize storage: %v", err)
 	}
 
-	server := New(db, objectStorage, nil, 24*time.Hour, time.Hour)
+	server := New(integrationServer.db, objectStorage, nil, 24*time.Hour, time.Hour)
 
 	if err := server.RunImageRetention(ctx); err != nil {
 		t.Fatalf("run image retention: %v", err)
@@ -282,7 +192,7 @@ func TestRunImageRetention(t *testing.T) {
 		done := make(chan struct{})
 
 		// Use a short interval so the test doesn't have to wait an hour.
-		scheduler := New(db, objectStorage, nil, 24*time.Hour, 100*time.Millisecond)
+		scheduler := New(integrationServer.db, objectStorage, nil, 24*time.Hour, 100*time.Millisecond)
 
 		go func() {
 			defer close(done)
