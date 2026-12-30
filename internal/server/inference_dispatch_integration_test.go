@@ -31,11 +31,10 @@ func TestInitializeInferenceJobDispatch(t *testing.T) {
 	if err := s.initializeInferenceJobDispatch(); err != nil {
 		t.Fatalf("initialize inference job dispatch: %v", err)
 	}
-	defer s.inferenceJobPublisher.Close()
-
 	if s.inferenceJobPublisher == nil {
 		t.Fatal("expected inference job publisher to be initialized")
 	}
+	defer s.inferenceJobPublisher.Close()
 
 	// Initializing an already initialized dispatcher should fail.
 	if err := s.initializeInferenceJobDispatch(); err == nil {
