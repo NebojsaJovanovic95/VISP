@@ -3,13 +3,10 @@ package server
 import (
 	"context"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/NebojsaJovanovic95/VISP/internal/config"
-	"github.com/NebojsaJovanovic95/VISP/internal/storage"
 	"github.com/google/uuid"
 )
 
@@ -61,41 +58,25 @@ func TestRunImageRetention(t *testing.T) {
 
 	failedDeleteKey := images[1].key
 
-	s3Server := httptest.NewServer(http.HandlerFunc(
+	objectStorage := newTestObjectStorage(t, http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
 			key := strings.TrimPrefix(r.URL.Path, "/visp/")
 
-			switch r.Method {
-			case http.MethodHead:
-				w.WriteHeader(http.StatusOK)
-
-			case http.MethodDelete:
-				if key == failedDeleteKey {
-					w.WriteHeader(http.StatusInternalServerError)
-					return
-				}
-
-				delete(objects, key)
-				w.WriteHeader(http.StatusNoContent)
-
-			default:
+			if r.Method != http.MethodDelete {
 				t.Errorf("unexpected HTTP method: %s", r.Method)
 				w.WriteHeader(http.StatusMethodNotAllowed)
+				return
 			}
+
+			if key == failedDeleteKey {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+
+			delete(objects, key)
+			w.WriteHeader(http.StatusNoContent)
 		},
 	))
-	defer s3Server.Close()
-
-	objectStorage, err := storage.New(ctx, config.ObjectStorageConfig{
-		Endpoint:  s3Server.URL,
-		Region:    "us-east-1",
-		Bucket:    "visp",
-		AccessKey: "test-access-key",
-		SecretKey: "test-secret-key",
-	})
-	if err != nil {
-		t.Fatalf("initialize storage: %v", err)
-	}
 
 	server := New(integrationServer.db, objectStorage, nil, 24*time.Hour, time.Hour)
 
@@ -166,25 +147,14 @@ func TestRunImageRetention(t *testing.T) {
 		// Create an image that is initially too recent for retention.
 		key := "frames/retention-scheduler.png"
 
-		var imageID string
-
-		err := testPool.QueryRow(ctx, `
-			INSERT INTO images (
-				image_reference,
-				camera_id,
-				camera_snapshot,
-				captured_at
-			)
-			VALUES ($1, $2, '{}'::jsonb, $3)
-			RETURNING image_id::text
-		`,
-			key,
+		imageID := createTestImageWithReference(
+			t,
+			ctx,
+			testPool,
 			cameraID,
+			key,
 			time.Now().UTC(),
-		).Scan(&imageID)
-		if err != nil {
-			t.Fatalf("insert scheduler test image: %v", err)
-		}
+		)
 
 		objects[key] = true
 
@@ -204,7 +174,7 @@ func TestRunImageRetention(t *testing.T) {
 
 		var available bool
 
-		err = testPool.QueryRow(ctx, `
+		err := testPool.QueryRow(ctx, `
 			SELECT file_available
 			FROM images
 			WHERE image_id = $1
@@ -237,7 +207,7 @@ func TestRunImageRetention(t *testing.T) {
 		deadline := time.Now().Add(2 * time.Second)
 
 		for time.Now().Before(deadline) {
-			err = testPool.QueryRow(ctx, `
+			err := testPool.QueryRow(ctx, `
 				SELECT file_available
 				FROM images
 				WHERE image_id = $1
