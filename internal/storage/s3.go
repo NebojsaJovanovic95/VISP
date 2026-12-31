@@ -138,5 +138,27 @@ func (s *Storage) Delete(ctx context.Context, key string) error {
 		)
 	}
 
-	return nil
+	_, err = s.client.HeadObject(ctx, &s3.HeadObjectInput{
+		Bucket: aws.String(s.bucket),
+		Key:    aws.String(key),
+	})
+	if err == nil {
+		return fmt.Errorf(
+			"object %q still exists in S3 bucket %q after deletion",
+			key,
+			s.bucket,
+		)
+	}
+
+	if apiErr, ok := errors.AsType[smithy.APIError](err); ok &&
+		(apiErr.ErrorCode() == "NotFound" || apiErr.ErrorCode() == "NoSuchKey") {
+		return nil
+	}
+
+	return fmt.Errorf(
+		"verify deletion of object %q from S3 bucket %q: %w",
+		key,
+		s.bucket,
+		err,
+	)
 }

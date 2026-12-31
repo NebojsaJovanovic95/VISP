@@ -367,19 +367,33 @@ func TestDelete(t *testing.T) {
 	)
 
 	tests := []struct {
-		name       string
-		statusCode int
-		wantErr    bool
+		name         string
+		deleteStatus int
+		headStatus   int
+		wantErr      bool
 	}{
 		{
-			name:       "successful deletion",
-			statusCode: http.StatusNoContent,
-			wantErr:    false,
+			name:         "successful deletion",
+			deleteStatus: http.StatusNoContent,
+			headStatus:   http.StatusNotFound,
+			wantErr:      false,
 		},
 		{
-			name:       "failed deletion",
-			statusCode: http.StatusForbidden,
-			wantErr:    true,
+			name:         "failed deletion",
+			deleteStatus: http.StatusForbidden,
+			wantErr:      true,
+		},
+		{
+			name:         "object still exists after deletion",
+			deleteStatus: http.StatusNoContent,
+			headStatus:   http.StatusOK,
+			wantErr:      true,
+		},
+		{
+			name:         "failed deletion verification",
+			deleteStatus: http.StatusNoContent,
+			headStatus:   http.StatusInternalServerError,
+			wantErr:      true,
 		},
 	}
 
@@ -387,31 +401,24 @@ func TestDelete(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(
 				func(w http.ResponseWriter, r *http.Request) {
-					switch r.Method {
-					case http.MethodHead:
-						if r.URL.Path != "/"+bucket {
-							t.Errorf(
-								"expected bucket path %q, got %q",
-								"/"+bucket,
-								r.URL.Path,
-							)
-						}
-
+					switch {
+					case r.Method == http.MethodHead && r.URL.Path == "/"+bucket:
 						w.WriteHeader(http.StatusOK)
 
-					case http.MethodDelete:
-						if r.URL.Path != "/"+bucket+"/"+objectKey {
-							t.Errorf(
-								"expected object path %q, got %q",
-								"/"+bucket+"/"+objectKey,
-								r.URL.Path,
-							)
-						}
+					case r.Method == http.MethodDelete &&
+						r.URL.Path == "/"+bucket+"/"+objectKey:
+						w.WriteHeader(tt.deleteStatus)
 
-						w.WriteHeader(tt.statusCode)
+					case r.Method == http.MethodHead &&
+						r.URL.Path == "/"+bucket+"/"+objectKey:
+						w.WriteHeader(tt.headStatus)
 
 					default:
-						t.Errorf("unexpected HTTP method %s", r.Method)
+						t.Errorf(
+							"unexpected request: %s %s",
+							r.Method,
+							r.URL.Path,
+						)
 						w.WriteHeader(http.StatusMethodNotAllowed)
 					}
 				},
