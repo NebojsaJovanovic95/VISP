@@ -151,7 +151,7 @@ Retry policy and automatic recovery are deferred to a future release. This defer
 
 ## Punch Item 6 — RTSP Camera Reconnection and Recovery
 
-**Status:** Outstanding
+**Status:** complete
 
 **Description:**
 

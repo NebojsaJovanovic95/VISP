@@ -570,7 +570,7 @@ Work included:
 - Addressed outstanding implementation and documentation punch items.
 Outcome: Improved consistency and maintainability across the codebase, with the server test suite reviewed and passing.
 
-- [ ] Punch 6 - RTSP Camera Reconnection and Recovery
+- [x] Punch 6 - RTSP Camera Reconnection and Recovery
 - [x] Punch 7 - Test Suite Review and Standardization
 - [ ] Punch 8 - Package Organization and Documentation - in progress
 - [ ] Punch 9 - Image Retention and Availability Verification
