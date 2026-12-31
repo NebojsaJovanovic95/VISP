@@ -6,17 +6,17 @@ cmd/visp-server/main.go
 ## Inference Engine
 inference-engine/inference_engine/main.py
 __init__.py
-# Inference Engine Component
+## Inference Engine Component
 inference-engine/inference_engine
-## Config
+### Config
 config.py
-## Engine
+### Engine
 engine.py
-## Messaging
+### Messaging
 messaging.py
 jobs.py
 results.py
-## Inference Engine Tests
+#### Inference Engine Tests
 test_config.py
 test_engine.py
 test_jobs_integration.py
@@ -99,6 +99,7 @@ inference_result.go
 inference_result_test.go
 rabbitmq.go
 rabbitmq_test.go
+
 ## Server Package Inventory
 
 **Package:** `internal/server`
@@ -208,6 +209,6 @@ flowchart TD
 | `inference_scheduler_test.go` | Inference scheduling interval and maximum image age logic. |
 | `retention_test.go` | Image retention execution. |
 
-# Storage
+## Storage
 s3.go
 s3_test.go
