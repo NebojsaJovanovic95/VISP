@@ -130,5 +130,5 @@ func (c *Camera) Connect(ctx context.Context) (retErr error) {
 		return fmt.Errorf("RTSP client stopped: %w", err)
 	}
 
-	return nil
+	return fmt.Errorf("RTSP client stopped unexpectedly")
 }
