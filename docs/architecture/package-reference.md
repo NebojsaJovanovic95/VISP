@@ -73,32 +73,45 @@ flowchart TD
     Q --> R
 ```
 
-# Config
-│   ├── config
-│   │   ├── config.go
-│   │   └── config_test.go
-# Database
-│   │   ├── camera_subscription.go
-│   │   ├── camera_subscription_test.go
-│   │   ├── database.go
-│   │   ├── database_test.go
-│   │   ├── inference_result.go
-│   │   ├── inference_result_test.go
-│   │   ├── inference_task.go
-│   │   ├── inference_task_test.go
-│   │   ├── integration_test_helpers_test.go
-│   │   └── latest_image_test.go
+### Client
+
+| fucntion Name | Purpose | Description |
+|---|---|---|
+| ListCameras | sends request to `/api/cameas` | |
+| SubmitFrame | sends post to `/api/frame` | |
+| SendHeartbeat | sends post to `/api/heartbeat` | The Acuisition is Alive |
+| SendCameraStatus | sends post to `/api/cameras/{camera_id}/status` | Per camera -> Camera is Alive |
+
+## Config
+
+- config.go
+- config_test.go
+
+## Database
+
+- camera_subscription.go
+- camera_subscription_test.go
+- database.go
+- database_test.go
+- inference_result.go
+- inference_result_test.go
+- inference_task.go
+- inference_task_test.go
+- integration_test_helpers_test.go
+- latest_image_test.go
+
 ## Messaging
-inference_job.go
-inference_job_publisher.go
-inference_job_publisher_test.go
-inference_job_test.go
-inference_result_consumer.go
-inference_result_consumer_test.go
-inference_result.go
-inference_result_test.go
-rabbitmq.go
-rabbitmq_test.go
+
+- inference_job.go
+- inference_job_publisher.go
+- inference_job_publisher_test.go
+- inference_job_test.go
+- inference_result_consumer.go
+- inference_result_consumer_test.go
+- inference_result.go
+- inference_result_test.go
+- rabbitmq.go
+- rabbitmq_test.go
 
 ## Server Package Inventory
 

@@ -6,6 +6,7 @@ import (
 	"image"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -18,6 +19,8 @@ type cameraConfigLister interface {
 	SendHeartbeat(context.Context) error
 	SendCameraStatus(context.Context, string, string, error) error
 }
+
+const reconnectInterval = 5 * time.Second
 
 // Run starts the Camera Acquisition component.
 func Run() error {
@@ -85,7 +88,10 @@ func run(
 		}
 	}()
 
+	var cameraWorkers sync.WaitGroup
+
 	defer func() {
+		cameraWorkers.Wait()
 		close(frames)
 		<-workerDone
 	}()
@@ -94,6 +100,8 @@ func run(
 		if cameraConfig.Status != "active" {
 			continue
 		}
+
+		cameraConfig := cameraConfig
 
 		camera := Camera{
 			URL:                 cameraConfig.RTSPURL,
@@ -128,9 +136,9 @@ func run(
 			},
 		}
 
-		if err := connectCamera(ctx, camera); err != nil {
-			return fmt.Errorf("connect to camera: %w", err)
-		}
+		cameraWorkers.Go(func() {
+			runCamera(ctx, camera, connectCamera, reconnectInterval)
+		})
 	}
 
 	<-ctx.Done()
@@ -139,6 +147,36 @@ func run(
 	fmt.Println("Camera Acquisition stopped")
 
 	return nil
+}
+
+func runCamera(
+	ctx context.Context,
+	camera Camera,
+	connectCamera func(context.Context, Camera) error,
+	retryInterval time.Duration,
+) {
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+
+		if err := connectCamera(ctx, camera); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+
+			fmt.Printf("Camera connection failed: %v\n", err)
+		}
+
+		timer := time.NewTimer(retryInterval)
+
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+	}
 }
 
 func runHeartbeat(

@@ -153,24 +153,36 @@ func TestRunListCamerasError(t *testing.T) {
 	}
 }
 
-func TestRunCameraConnectionError(t *testing.T) {
-	expectedErr := errors.New("connection failed")
+func TestRunCameraReconnectsAfterConnectionError(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 
-	client := cameraConfigListerStub{
-		cameras: []CameraConfig{
-			{
-				RTSPURL: "rtsp://localhost:554/active",
-				Status:  "active",
-			},
-		},
+	var attempts int
+
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		runCamera(ctx, Camera{}, func(context.Context, Camera) error {
+			attempts++
+
+			if attempts == 2 {
+				cancel()
+			}
+
+			return errors.New("connection failed")
+		}, time.Millisecond)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("camera worker did not stop")
 	}
 
-	err := run(context.Background(), &client, func(context.Context, Camera) error {
-		return expectedErr
-	})
-
-	if !errors.Is(err, expectedErr) {
-		t.Errorf("expected error %v, got %v", expectedErr, err)
+	if attempts != 2 {
+		t.Errorf("expected 2 connection attempts, got %d", attempts)
 	}
 }
 
@@ -189,7 +201,7 @@ func TestRunHeartbeat(t *testing.T) {
 	}()
 
 	// Verify that two heartbeats are sent.
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		select {
 		case <-heartbeats:
 		case <-time.After(time.Second):
