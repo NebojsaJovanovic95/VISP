@@ -80,3 +80,35 @@ func TestDeleteS3Integration(t *testing.T) {
 	deleted = true
 	t.Logf("successfully deleted test image: %s", objectKey)
 }
+
+func TestDeleteExistingS3Image(t *testing.T) {
+	if os.Getenv("VISP_S3_INTEGRATION_TEST") != "true" {
+		t.Skip("set VISP_S3_INTEGRATION_TEST=true")
+	}
+
+	ctx := context.Background()
+
+	cfg := config.ObjectStorageConfig{
+		Endpoint:  os.Getenv("S3_ENDPOINT"),
+		Region:    os.Getenv("S3_REGION"),
+		Bucket:    os.Getenv("S3_BUCKET"),
+		AccessKey: os.Getenv("S3_ACCESS_KEY"),
+		SecretKey: os.Getenv("S3_SECRET_KEY"),
+	}
+
+	storage, err := New(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	imageID := "03ecee76-d689-411d-a83a-7c3f9c3ca7e6"
+	objectKey := "frames/" + imageID + ".png"
+
+	t.Logf("Deleting s3://%s/%s", cfg.Bucket, objectKey)
+
+	if err := storage.Delete(ctx, objectKey); err != nil {
+		t.Fatalf("delete failed: %v", err)
+	}
+
+	t.Log("Delete succeeded")
+}
