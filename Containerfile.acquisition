@@ -1,0 +1,11 @@
+FROM alpine:3.25
+
+RUN apk add --no-cache ca-certificates
+
+WORKDIR /app
+
+COPY bin/camera-acquisition ./camera-acquisition
+
+USER 65532:65532
+
+ENTRYPOINT ["./camera-acquisition"]

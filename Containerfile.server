@@ -1,0 +1,13 @@
+FROM alpine:3.25
+
+RUN apk add --no-cache ca-certificates
+
+WORKDIR /app
+
+COPY bin/visp-server ./visp-server
+
+USER 65532:65532
+
+EXPOSE 8080
+
+ENTRYPOINT ["./visp-server"]

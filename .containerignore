@@ -1,0 +1,4 @@
+**
+!bin/
+!bin/visp-server
+!bin/camera-acquisition
