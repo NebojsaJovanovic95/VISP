@@ -1,10 +1,10 @@
 FROM alpine:3.25
 
-RUN apk add --no-cache ca-certificates
+RUN apk add --no-cache ca-certificates ffmpeg-libavcodec ffmpeg-libswscale
 
 WORKDIR /app
 
-COPY bin/camera-acquisition ./camera-acquisition
+COPY bin/deployment/camera-acquisition ./camera-acquisition
 
 USER 65532:65532
 

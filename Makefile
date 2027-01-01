@@ -21,16 +21,15 @@ run-s3:
 	S3_BUCKET="$$S3_BUCKET" \
 	~/.local/bin/weed mini -dir="$$HOME/.local/share/seaweedfs"
 
-# Deployment
 build-deployment:
-	mkdir -p bin
+	mkdir -p bin/deployment
 	podman run --rm \
 		--userns=keep-id \
 		-v "$(CURDIR):/src" \
 		-w /src \
-		golang:<GO_VERSION>-alpine3.25 \
+		golang:1.25.5-alpine3.25 \
 		sh -c '\
 			apk add --no-cache build-base pkgconf ffmpeg-dev && \
-			CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o bin/visp-server ./cmd/visp-server && \
-			CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o bin/camera-acquisition ./cmd/camera-acquisition \
+			CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o bin/deployment/visp-server ./cmd/visp-server && \
+			CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o bin/deployment/camera-acquisition ./cmd/camera-acquisition \
 		'
