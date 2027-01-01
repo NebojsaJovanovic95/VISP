@@ -1,4 +1,7 @@
-from typing import cast
+from typing import TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    from mypy_boto3_s3 import S3Client
 
 import boto3  # pyright: ignore[reportMissingTypeStubs]
 from mypy_boto3_s3 import S3Client
