@@ -1,18 +1,17 @@
 from typing import TYPE_CHECKING, cast
 
-if TYPE_CHECKING:
-    from mypy_boto3_s3 import S3Client
-
 import boto3  # pyright: ignore[reportMissingTypeStubs]
-from mypy_boto3_s3 import S3Client
 
 from inference_engine.config import S3Config
+
+if TYPE_CHECKING:
+    from mypy_boto3_s3 import S3Client
 
 
 class S3Storage:
     def __init__(self, config: S3Config) -> None:
-        self._client: S3Client = cast(
-            S3Client,
+        self._client = cast(
+            "S3Client",
             boto3.client(  # pyright: ignore[reportUnknownMemberType]
                 "s3",
                 endpoint_url=config.s3_endpoint,
