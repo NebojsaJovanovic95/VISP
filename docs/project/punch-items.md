@@ -185,6 +185,8 @@ Automatic reconnection and recovery remain outstanding and are required for the 
 
 ## Punch Item 7 – Test Suite Review and Standardization
 
+**Status:** complete
+
 **Objective:** Review and improve the consistency, organization, and maintainability of the existing automated test suite.
 
 **Work:**
@@ -194,11 +196,11 @@ Automatic reconnection and recovery remain outstanding and are required for the 
 - Improve test organization and readability.
 - Ensure consistent testing practices across packages.
 
-**Status:** Outstanding
-
 ---
 
 ## Punch Item 8 – Package Organization and Documentation
+
+**Status:** complete
 
 **Objective:** Review package responsibilities and organization across the project and establish supporting package documentation.
 
@@ -208,11 +210,11 @@ Automatic reconnection and recovery remain outstanding and are required for the 
 - Reorganize packages and move functions where justified.
 - Establish a package reference document describing package responsibilities and organization.
 
-**Status:** Outstanding
-
 ---
 
 ## Punch Item 9 – Image Retention and Availability Verification
+
+**Status:** complete
 
 **Objective:** Verify consistency between image availability metadata in PostgreSQL and the actual availability of image objects in SeaweedFS.
 
@@ -222,6 +224,3 @@ Automatic reconnection and recovery remain outstanding and are required for the 
 - Identify the cause of any inconsistencies between database metadata and object storage.
 - Correct any identified issues.
 - Add automated tests covering image availability and retention behaviour.
-
-**Status:** Outstanding
-

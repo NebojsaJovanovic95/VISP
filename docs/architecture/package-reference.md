@@ -1,30 +1,31 @@
-# Entry points
-## Camere Acquisition
+# Package References
+
+## Entry Points
+
+### Camere Acquisition
+
 cmd/camera-acquisition/main.go
-## Visp Server
+
+### Visp Server
+
 cmd/visp-server/main.go
-## Inference Engine
+
+### Inference Engine
+
 inference-engine/inference_engine/main.py
-__init__.py
+
 ## Inference Engine Component
+
 inference-engine/inference_engine
-### Config
-config.py
-### Engine
-engine.py
-### Messaging
-messaging.py
-jobs.py
-results.py
-#### Inference Engine Tests
-test_config.py
-test_engine.py
-test_jobs_integration.py
-test_jobs.py
-test_messaging_integration.py
-test_results_integration.py
-test_results.py
+
+| Component | Source files                            | Test files                                                                                                                    |
+| --------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Config    | `config.py`                             | `test_config.py`                                                                                                              |
+| Engine    | `engine.py`                             | `test_engine.py`                                                                                                              |
+| Messaging | `messaging.py`, `jobs.py`, `results.py` | `test_jobs.py`, `test_jobs_integration.py`, `test_messaging_integration.py`, `test_results.py`, `test_results_integration.py` |
+
 ## Acquisition Package
+
 ### Production Files (`internal/acquisition`)
 
 Responsible for retrieving camera configurations from the VISP Server,
@@ -194,6 +195,21 @@ flowchart TD
   C --> F
 ```
 
+#### Retention Flow
+
+```mermaid
+flowchart TD
+    B[RunImageRetentionScheduler] --> C
+
+    subgraph R[RunImageRetention]
+        C[db.ListImagesEligibleForRetention] --> D[For each eligible image]
+        D --> E[storage.Delete]
+        E --> F{Deleted?}
+        F -->|Yes| G[db.MarkImageUnavailable]
+        F -->|No| H[Log error]
+    end
+```
+
 ### Production Files
 
 | File | Responsibility |
@@ -223,5 +239,13 @@ flowchart TD
 | `retention_test.go` | Image retention execution. |
 
 ## Storage
-s3.go
-s3_test.go
+
+| Function          | Description                                                                                                                                |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `New`             | Creates an S3-compatible storage client and verifies connectivity to the configured bucket.                                                |
+| `CheckConnection` | Verifies access to the configured storage bucket.                                                                                          |
+| `Upload`          | Uploads an object to storage and returns its object key as the reference.                                                                  |
+| `Download`        | Retrieves an object from storage and returns its contents as an `io.ReadCloser`. Returns `ErrObjectNotFound` if the object does not exist. |
+| `Delete`          | Deletes an object from storage and verifies that it no longer exists. Returns an error if deletion fails or the object remains.            |
+
+`ErrObjectNotFound` is a package-level error representing an object that does not exist in storage.

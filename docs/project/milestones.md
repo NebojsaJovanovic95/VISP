@@ -572,8 +572,8 @@ Outcome: Improved consistency and maintainability across the codebase, with the 
 
 - [x] Punch 6 - RTSP Camera Reconnection and Recovery
 - [x] Punch 7 - Test Suite Review and Standardization
-- [ ] Punch 8 - Package Organization and Documentation - in progress
-- [ ] Punch 9 - Image Retention and Availability Verification
+- [x] Punch 8 - Package Organization and Documentation - in progress
+- [x] Punch 9 - Image Retention and Availability Verification
 
 ## Milestone 9 – Integration and Initial Deployment
 
