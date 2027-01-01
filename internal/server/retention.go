@@ -17,6 +17,7 @@ func (s *Server) RunImageRetention(ctx context.Context) error {
 	}
 
 	for _, image := range images {
+		log.Printf("Deleting Image: %s\n", image.ImageID)
 		if err := s.storage.Delete(ctx, image.ImageReference); err != nil {
 			log.Printf(
 				"failed to delete expired image %q: %v",
@@ -25,6 +26,7 @@ func (s *Server) RunImageRetention(ctx context.Context) error {
 			)
 			continue
 		}
+		log.Printf("Deleted Image in Seaweed: %s\n", image.ImageReference)
 
 		if err := s.db.MarkImageUnavailable(ctx, image.ImageID); err != nil {
 			log.Printf(
@@ -33,6 +35,8 @@ func (s *Server) RunImageRetention(ctx context.Context) error {
 				err,
 			)
 		}
+
+		log.Printf("Updated database: %s\n", image.ImageID)
 	}
 
 	return nil
@@ -40,6 +44,7 @@ func (s *Server) RunImageRetention(ctx context.Context) error {
 
 // RunImageRetentionScheduler periodically removes expired image files.
 func (s *Server) RunImageRetentionScheduler(ctx context.Context) {
+	log.Printf("Image retention process started...")
 	ticker := time.NewTicker(s.imageRetentionCheckInterval)
 	defer ticker.Stop()
 
