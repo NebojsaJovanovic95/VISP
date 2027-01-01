@@ -24,10 +24,9 @@ run-s3:
 build-deployment:
 	mkdir -p bin/deployment
 	podman run --rm \
-		--userns=keep-id \
 		-v "$(CURDIR):/src" \
 		-w /src \
-		golang:1.25.5-alpine3.25 \
+		golang:1.26-alpine3.25 \
 		sh -c '\
 			apk add --no-cache build-base pkgconf ffmpeg-dev && \
 			CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o bin/deployment/visp-server ./cmd/visp-server && \
