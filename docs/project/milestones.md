@@ -581,33 +581,33 @@ Outcome: Improved consistency and maintainability across the codebase, with the 
 
 ### 9A – Deployment Configuration
 
-- [ ] Implement the Compose-compatible deployment configuration.
-- [ ] Configure the independent platform components and supporting services.
-- [ ] Configure environment variables and service connectivity.
-- [ ] Configure persistent storage for PostgreSQL, RabbitMQ, and SeaweedFS.
+- [x] Implement the Compose-compatible deployment configuration.
+- [x] Configure the independent platform components and supporting services.
+- [x] Configure environment variables and service connectivity.
+- [x] Configure persistent storage for PostgreSQL, RabbitMQ, and SeaweedFS.
 - [ ] Verify the deployment on a Linux environment.
-- [ ] Verify that each platform component runs as a separate process with independent lifecycle management.
+- [x] Verify that each platform component runs as a separate process with independent lifecycle management.
 
 ### 9B – Component Integration
 
 - [ ] Integrate Camera Acquisition, VISP Server, Inference Engine, RabbitMQ, PostgreSQL, and SeaweedFS.
 - [ ] Verify communication between independent components through their defined interfaces.
 - [ ] Verify component startup and shutdown.
-- [ ] Verify that the VISP Server and Inference Engine operate independently.
-- [ ] Verify that the deployed configuration preserves the established component boundaries.
+- [x] Verify that the VISP Server and Inference Engine operate independently.
+- [x] Verify that the deployed configuration preserves the established component boundaries.
 
 ### 9C – End-to-End Workflow Verification
 
-- [ ] Verify camera configuration retrieval and RTSP connectivity.
-- [ ] Verify image acquisition and frame submission.
-- [ ] Verify image storage and metadata persistence.
-- [ ] Verify inference scheduling and task creation.
-- [ ] Verify inference job dispatch through RabbitMQ.
-- [ ] Verify image retrieval by the Inference Engine.
-- [ ] Verify inference execution and result publication.
-- [ ] Verify result persistence and task lifecycle updates.
-- [ ] Verify historical result, detection, and image retrieval through the VISP Server API.
-- [ ] Verify the complete camera-to-inference-to-result workflow using the deployment configuration.
+- [x] Verify camera configuration retrieval and RTSP connectivity.
+- [x] Verify image acquisition and frame submission.
+- [x] Verify image storage and metadata persistence.
+- [x] Verify inference scheduling and task creation.
+- [x] Verify inference job dispatch through RabbitMQ.
+- [x] Verify image retrieval by the Inference Engine.
+- [x] Verify inference execution and result publication.
+- [x] Verify result persistence and task lifecycle updates.
+- [x] Verify historical result, detection, and image retrieval through the VISP Server API.
+- [x] Verify the complete camera-to-inference-to-result workflow using the deployment configuration.
 
 ### 9D – Failure and Restart Verification
 
