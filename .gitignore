@@ -6,6 +6,7 @@
 
 # Env File
 .env
+.env.compose
 
 # Data dir
 /data/

@@ -1,0 +1,16 @@
+FROM python:3.14-slim
+
+RUN pip install --no-cache-dir uv
+
+WORKDIR /app
+
+COPY pyproject.toml ./
+
+RUN uv sync --no-dev --no-install-project
+
+COPY inference_engine ./inference_engine
+
+ENV PATH="/app/.venv/bin:$PATH"
+ENV PYTHONUNBUFFERED=1
+
+ENTRYPOINT ["python", "-m", "inference_engine.main"]
